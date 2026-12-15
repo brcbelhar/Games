@@ -13,8 +13,8 @@ android {
         applicationId = "com.nikhil.games"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -122,12 +122,20 @@ tasks.register("publishUpdate") {
         println(jsonContent)
 
         try {
-            ProcessBuilder("git", "add", "update/").directory(rootDir).start().waitFor()
-            ProcessBuilder("git", "commit", "-m", "Publish update v$name (Code $code)").directory(rootDir).start().waitFor()
-            ProcessBuilder("git", "push", "origin", "main").directory(rootDir).start().waitFor()
-            println("Pushed update v$name to GitHub repository brcbelhar/Games.")
+            ProcessBuilder("git", "add", "app/build.gradle.kts", "update/").directory(rootDir).start().waitFor()
+            val commitExit = ProcessBuilder("git", "commit", "-m", "Publish update v$name (Code $code)").directory(rootDir).start().waitFor()
+            if (commitExit == 0) {
+                val pushExit = ProcessBuilder("git", "push", "origin", "main").directory(rootDir).start().waitFor()
+                if (pushExit == 0) {
+                    println("Pushed update v$name (Code $code) to GitHub repository brcbelhar/Games.")
+                } else {
+                    println("Warning: Git push returned exit code $pushExit")
+                }
+            } else {
+                println("Git commit skipped or nothing new to commit (code $commitExit).")
+            }
         } catch (e: Exception) {
-            println("Git commit/push skipped or completed: ${e.message}")
+            println("Git commit/push exception: ${e.message}")
         }
     }
 }
