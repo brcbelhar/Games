@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import androidx.core.content.FileProvider
+import com.nikhil.games.utils.toUserFriendlyErrorMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -79,7 +80,7 @@ class AppUpdateDownloader(private val context: Context) {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    onError(e.localizedMessage ?: "An error occurred during download")
+                    onError(e.toUserFriendlyErrorMessage())
                 }
             }
         }

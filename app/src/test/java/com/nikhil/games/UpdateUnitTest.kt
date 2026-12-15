@@ -5,6 +5,10 @@ import com.nikhil.games.data.update.UpdateApiService
 import com.nikhil.games.data.update.UpdateInfo
 import com.nikhil.games.ui.viewmodel.MainViewModel
 import com.nikhil.games.ui.viewmodel.UpdateState
+import com.nikhil.games.utils.NetworkErrorFormatter
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -147,5 +151,46 @@ class UpdateUnitTest {
 
         val state = viewModel.updateState.value
         assertTrue(state is UpdateState.UpToDate)
+    }
+
+    @Test
+    fun testMainViewModel_UnknownHostErrorHandling() = runTest {
+        val fakeService = object : UpdateApiService {
+            override suspend fun checkUpdate(url: String): UpdateInfo {
+                throw UnknownHostException("Unable to resolve host \"raw.githubusercontent.com\": No address associated with hostname")
+            }
+        }
+
+        val viewModel = MainViewModel(apiService = fakeService)
+        viewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.updateState.value
+        assertTrue(state is UpdateState.Error)
+        assertEquals(
+            "Unable to connect to server. Please check your internet connection.",
+            (state as UpdateState.Error).message
+        )
+    }
+
+    @Test
+    fun testNetworkErrorFormatter() {
+        val hostException = UnknownHostException("Unable to resolve host \"raw.githubusercontent.com\": No address associated with hostname")
+        assertEquals(
+            "Unable to connect to server. Please check your internet connection.",
+            NetworkErrorFormatter.format(hostException)
+        )
+
+        val timeoutException = SocketTimeoutException("connect timed out")
+        assertEquals(
+            "Connection timed out. Please check your internet connection and try again.",
+            NetworkErrorFormatter.format(timeoutException)
+        )
+
+        val connectException = ConnectException("Failed to connect to raw.githubusercontent.com")
+        assertEquals(
+            "Failed to connect to update server. Please try again later.",
+            NetworkErrorFormatter.format(connectException)
+        )
     }
 }

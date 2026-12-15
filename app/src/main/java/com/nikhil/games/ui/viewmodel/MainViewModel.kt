@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nikhil.games.data.update.UpdateApiService
 import com.nikhil.games.data.update.UpdateInfo
 import com.nikhil.games.update.AppUpdateDownloader
+import com.nikhil.games.utils.toUserFriendlyErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +59,7 @@ class MainViewModel(
                 }
             } catch (e: Exception) {
                 if (isManualCheck) {
-                    _updateState.value = UpdateState.Error(e.localizedMessage ?: "Failed to check for update")
+                    _updateState.value = UpdateState.Error(e.toUserFriendlyErrorMessage())
                 } else {
                     _updateState.value = UpdateState.Idle
                 }
