@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
-  "releaseNotes": "Release v1.1: Performance improvements, UI updates, and auto-update facility.",
+  "versionCode": 3,
+  "versionName": "1.2",
+  "releaseNotes": "Release v1.2: Performance improvements, UI updates, and auto-update facility.",
   "downloadUrl": "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk",
   "forceUpdate": false
 }
