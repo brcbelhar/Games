@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Arcade Game Controller Base -->
+    <path
+        android:fillColor="#1E1E32"
+        android:pathData="M32,38 C24,38 22,46 22,58 C22,70 28,74 34,74 C40,74 44,66 48,66 L60,66 C64,66 68,74 74,74 C80,74 86,70 86,58 C86,46 84,38 76,38 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#00E5FF" />
+
+    <!-- D-Pad Left Side -->
+    <path
+        android:fillColor="#00FF66"
+        android:pathData="M32,46 H36 V50 H40 V54 H36 V58 H32 V54 H28 V50 H32 Z" />
+
+    <!-- Action Buttons Right Side (X, Y, A, B) -->
+    <!-- Button Top (Neon Pink) -->
+    <path
+        android:fillColor="#FF2A85"
+        android:pathData="M72,46 A3,3 0 1,0 72,52 A3,3 0 1,0 72,46 Z" />
+    <!-- Button Right (Neon Yellow) -->
+    <path
+        android:fillColor="#FFD600"
+        android:pathData="M78,51 A3,3 0 1,0 78,57 A3,3 0 1,0 78,51 Z" />
+    <!-- Button Bottom (Neon Cyan) -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M72,56 A3,3 0 1,0 72,62 A3,3 0 1,0 72,56 Z" />
+    <!-- Button Left (Neon Purple) -->
+    <path
+        android:fillColor="#D500F9"
+        android:pathData="M66,51 A3,3 0 1,0 66,57 A3,3 0 1,0 66,51 Z" />
+
+    <!-- Center Screen / Logo accent (Arcade Joystick / Star) -->
+    <path
+        android:fillColor="#FFD600"
+        android:pathData="M54,42 L56,47 L61,47 L57,50 L59,55 L54,52 L49,55 L51,50 L47,47 L52,47 Z" />
+
+    <!-- Snake / Tetris decorative elements top & bottom -->
+    <!-- Top Tetris Block -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M42,28 h6 v6 h-6 z M48,28 h6 v6 h-6 z M54,28 h6 v6 h-6 z M48,22 h6 v6 h-6 z" />
+
+    <!-- Bottom Snake dots -->
+    <path
+        android:fillColor="#00FF66"
+        android:pathData="M38,80 A2,2 0 1,0 38,84 A2,2 0 1,0 38,80 Z M44,80 A2,2 0 1,0 44,84 A2,2 0 1,0 44,80 Z M50,80 A2,2 0 1,0 50,84 A2,2 0 1,0 50,80 Z M56,80 A2,2 0 1,0 56,84 A2,2 0 1,0 56,80 Z M62,80 A2,2 0 1,0 62,84 A2,2 0 1,0 62,80 Z M68,80 A2,2 0 1,0 68,84 A2,2 0 1,0 68,80 Z" />
+</vector>

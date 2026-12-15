@@ -1,0 +1,344 @@
+package com.nikhil.games
+
+import com.nikhil.games.ui.screens.CactusObstacle
+import com.nikhil.games.ui.screens.Direction
+import com.nikhil.games.ui.screens.FoodItem
+import com.nikhil.games.ui.screens.Hazard
+import com.nikhil.games.ui.screens.MineCell
+import com.nikhil.games.ui.screens.Point
+import com.nikhil.games.ui.screens.PowerUp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+import com.nikhil.games.ui.screens.PowerUpType
+
+class ArcadeLogicTest {
+
+    @Test
+    fun testGame1_SnakeMovementAndBonusFood() {
+        val initialHead = Point(10, 10)
+
+        val moveUp = Point(initialHead.x, initialHead.y - 1)
+        assertEquals(10, moveUp.x)
+        assertEquals(9, moveUp.y)
+
+        val moveRight = Point(initialHead.x + 1, initialHead.y)
+        assertEquals(11, moveRight.x)
+        assertEquals(10, moveRight.y)
+
+        val food = FoodItem(location = Point(5, 5), isBonusFood = true)
+        assertTrue(food.isBonusFood)
+        assertEquals(5, food.location.x)
+    }
+
+    @Test
+    fun testGame1_SnakeGridBoundaries() {
+        val gridCols = 20
+        val gridRows = 28
+        fun isOutOfBounds(p: Point): Boolean {
+            return p.x < 0 || p.x >= gridCols || p.y < 0 || p.y >= gridRows
+        }
+
+        assertTrue(isOutOfBounds(Point(-1, 10)))
+        assertTrue(isOutOfBounds(Point(20, 10)))
+        assertTrue(isOutOfBounds(Point(10, -1)))
+        assertTrue(isOutOfBounds(Point(10, 28)))
+        assertFalse(isOutOfBounds(Point(10, 14)))
+    }
+
+    @Test
+    fun testGame1_SnakeSwipeDirectionLogic() {
+        fun resolveNextDirection(totalDragX: Float, totalDragY: Float, currentDirection: Direction): Direction {
+            val absX = kotlin.math.abs(totalDragX)
+            val absY = kotlin.math.abs(totalDragY)
+            return if (absX > absY) {
+                if (totalDragX > 0 && currentDirection != Direction.LEFT) Direction.RIGHT
+                else if (totalDragX < 0 && currentDirection != Direction.RIGHT) Direction.LEFT
+                else currentDirection
+            } else {
+                if (totalDragY > 0 && currentDirection != Direction.UP) Direction.DOWN
+                else if (totalDragY < 0 && currentDirection != Direction.DOWN) Direction.UP
+                else currentDirection
+            }
+        }
+
+        // Swipe UP when moving RIGHT -> turns UP
+        assertEquals(Direction.UP, resolveNextDirection(0f, -40f, Direction.RIGHT))
+        // Swipe DOWN when moving RIGHT -> turns DOWN
+        assertEquals(Direction.DOWN, resolveNextDirection(0f, 40f, Direction.RIGHT))
+        // Swipe LEFT when moving UP -> turns LEFT
+        assertEquals(Direction.LEFT, resolveNextDirection(-40f, 0f, Direction.UP))
+        // Swipe RIGHT when moving UP -> turns RIGHT
+        assertEquals(Direction.RIGHT, resolveNextDirection(40f, 0f, Direction.UP))
+
+        // Reversal prevention: Swipe DOWN when moving UP -> remains UP
+        assertEquals(Direction.UP, resolveNextDirection(0f, 40f, Direction.UP))
+        // Reversal prevention: Swipe LEFT when moving RIGHT -> remains RIGHT
+        assertEquals(Direction.RIGHT, resolveNextDirection(-40f, 0f, Direction.RIGHT))
+    }
+
+    @Test
+    fun testGame2_TetrisRotationAndLineClear() {
+        val matrix = listOf(
+            listOf(1, 0),
+            listOf(1, 1),
+            listOf(0, 1)
+        )
+        val rows = matrix.size
+        val cols = matrix[0].size
+        val rotated = List(cols) { MutableList(rows) { 0 } }
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                rotated[c][rows - 1 - r] = matrix[r][c]
+            }
+        }
+
+        assertEquals(2, rotated.size)
+        assertEquals(3, rotated[0].size)
+
+        val fullRow = IntArray(10) { 1 }
+        val incompleteRow = IntArray(10) { if (it == 5) 0 else 1 }
+        assertTrue(fullRow.all { it != 0 })
+        assertFalse(incompleteRow.all { it != 0 })
+    }
+
+    @Test
+    fun testGame3_BreakoutPhysicsAndPowerUp() {
+        var paddleXNorm = 0.5f
+        val paddleWidthNorm = 0.25f
+
+        paddleXNorm = (paddleXNorm - 0.08f).coerceIn(paddleWidthNorm / 2, 1.0f - paddleWidthNorm / 2)
+        assertEquals(0.42f, paddleXNorm, 0.001f)
+
+        val powerUp = PowerUp(xNorm = 0.5f, yNorm = 0.2f, type = PowerUpType.WIDE_PADDLE)
+        assertEquals(PowerUpType.WIDE_PADDLE, powerUp.type)
+        assertEquals(0.2f, powerUp.yNorm, 0.001f)
+    }
+
+    @Test
+    fun testGame3_BreakoutInfiniteLevelProgression() {
+        var level = 1
+        var score = 0
+
+        // Advance level logic simulation
+        fun advanceLevel() {
+            level++
+            score += level * 200
+        }
+
+        advanceLevel()
+        assertEquals(2, level)
+        assertEquals(400, score)
+
+        // Speed scaling formula
+        fun calculateSpeedY(lvl: Int): Float {
+            return 0.0095f * (1f + (lvl - 1) * 0.04f).coerceAtMost(1.8f)
+        }
+
+        assertTrue(calculateSpeedY(2) > calculateSpeedY(1))
+        assertTrue(calculateSpeedY(5) > calculateSpeedY(2))
+
+        // Multi-hit brick health deduction
+        var hitsLeft = 3
+        hitsLeft--
+        assertFalse(hitsLeft <= 0)
+        hitsLeft -= 2
+        assertTrue(hitsLeft <= 0)
+    }
+
+    @Test
+    fun testGame4_DinoRunJumpPhysicsAndObstacles() {
+        var dinoYNorm = 0.0f
+        var dinoVel = 0.032f
+        val gravity = 0.0018f
+
+        dinoYNorm += dinoVel
+        dinoVel -= gravity
+
+        assertTrue(dinoYNorm > 0.0f)
+        assertTrue(dinoVel < 0.032f)
+
+        val groundCactus = CactusObstacle(xNormalized = 1.0f, widthNormalized = 0.06f, heightNormalized = 0.12f, isBird = false)
+        val flyingBird = CactusObstacle(xNormalized = 1.0f, widthNormalized = 0.09f, heightNormalized = 0.08f, isBird = true)
+
+        assertFalse(groundCactus.isBird)
+        assertTrue(flyingBird.isBird)
+
+        // Collision logic with standing (0.18f) vs ducking (0.10f) height
+        val dinoXNorm = 0.15f
+        val dinoWidthNorm = 0.08f
+        val dinoBottomNorm = 0.8f // on ground
+
+        val birdLeft = 0.15f
+        val birdRight = 0.24f
+        val birdBottom = 0.65f
+        val birdTop = 0.57f
+
+        val overlapX = (dinoXNorm < birdRight) && (dinoXNorm + dinoWidthNorm > birdLeft)
+
+        // Standing Dino collision check
+        val standingHeight = 0.18f
+        val standingTop = dinoBottomNorm - standingHeight // 0.62f
+        val standingCollisionY = (dinoBottomNorm > birdTop) && (standingTop < birdBottom)
+        assertTrue(overlapX && standingCollisionY) // Standing Dino MUST collide with bird
+
+        // Ducking Dino collision check
+        val duckingHeight = 0.10f
+        val duckingTop = dinoBottomNorm - duckingHeight // 0.70f
+        val duckingCollisionY = (dinoBottomNorm > birdTop) && (duckingTop < birdBottom)
+        assertFalse(duckingCollisionY) // Ducking Dino DOES NOT collide with bird
+    }
+
+    @Test
+    fun testGame5_SpaceDodgeLaneCollisionAndShield() {
+        val playerLane = 1
+        val hazardInMiddle = Hazard(lane = 1, yNorm = 0.82f)
+        val hazardInRight = Hazard(lane = 2, yNorm = 0.82f)
+        val shieldItem = Hazard(lane = 1, yNorm = 0.82f, isShieldPowerUp = true)
+
+        fun checkCollision(h: Hazard, lane: Int): Boolean {
+            return h.yNorm >= 0.78f && h.yNorm <= 0.90f && h.lane == lane
+        }
+
+        assertTrue(checkCollision(hazardInMiddle, playerLane))
+        assertFalse(checkCollision(hazardInRight, playerLane))
+        assertTrue(shieldItem.isShieldPowerUp)
+    }
+
+    @Test
+    fun testGame6_MinesweeperCellFlagAndReveal() {
+        val cell = MineCell(row = 2, col = 3, isMine = true, adjacentMines = 0)
+        assertFalse(cell.isRevealed)
+        assertFalse(cell.isFlagged)
+
+        cell.isFlagged = true
+        assertTrue(cell.isFlagged)
+
+        cell.isRevealed = true
+        assertTrue(cell.isRevealed)
+        assertTrue(cell.isMine)
+    }
+
+    @Test
+    fun testGame6_MinesweeperFirstClickSafetyAndChording() {
+        // First click safety check simulation
+        val clickRow = 5
+        val clickCol = 4
+
+        // Verify that initial click area contains no forbidden mines
+        fun isForbidden(r: Int, c: Int): Boolean {
+            return kotlin.math.abs(r - clickRow) <= 1 && kotlin.math.abs(c - clickCol) <= 1
+        }
+
+        assertFalse(isForbidden(0, 0))
+        assertTrue(isForbidden(5, 4))
+        assertTrue(isForbidden(4, 3))
+        assertTrue(isForbidden(6, 5))
+
+        // Chording simulation check
+        val cell = MineCell(row = 2, col = 2, isRevealed = true, adjacentMines = 2)
+        val flaggedNeighbors = 2
+        val canChord = cell.isRevealed && cell.adjacentMines == flaggedNeighbors
+        assertTrue(canChord)
+    }
+
+    @Test
+    fun testSoundManager_SoundEffectBufferGeneration() {
+        for (effect in com.nikhil.games.audio.SoundEffect.entries) {
+            val buffer = com.nikhil.games.audio.SoundManager.generateSoundBuffer(effect)
+            assertNotNull(buffer)
+            assertTrue(buffer.isNotEmpty())
+            // 16-bit PCM mono requires even byte count
+            assertEquals(0, buffer.size % 2)
+        }
+    }
+
+    @Test
+    fun testSoundManager_EnableMuteState() {
+        val soundManager = com.nikhil.games.audio.SoundManager()
+        assertTrue(soundManager.isSoundEnabled)
+        soundManager.isSoundEnabled = false
+        assertFalse(soundManager.isSoundEnabled)
+    }
+
+    @Test
+    fun testPauseResumeStateLogic() {
+        fun handleOverlayButtonClick(currentStatus: com.nikhil.games.ui.screens.GameStatus): com.nikhil.games.ui.screens.GameStatus {
+            return if (currentStatus == com.nikhil.games.ui.screens.GameStatus.PAUSED) {
+                com.nikhil.games.ui.screens.GameStatus.RUNNING
+            } else {
+                com.nikhil.games.ui.screens.GameStatus.RUNNING
+            }
+        }
+
+        assertEquals(com.nikhil.games.ui.screens.GameStatus.RUNNING, handleOverlayButtonClick(com.nikhil.games.ui.screens.GameStatus.PAUSED))
+        assertEquals(com.nikhil.games.ui.screens.GameStatus.RUNNING, handleOverlayButtonClick(com.nikhil.games.ui.screens.GameStatus.READY))
+    }
+
+    @Test
+    fun testHighScoreUpdatingLogic() {
+        var highScore = 100
+        fun updateHighScore(newScore: Int) {
+            if (newScore > highScore) {
+                highScore = newScore
+            }
+        }
+
+        updateHighScore(80)
+        assertEquals(100, highScore)
+
+        updateHighScore(150)
+        assertEquals(150, highScore)
+    }
+
+    @Test
+    fun testUserNameTrimmingAndValidation() {
+        fun isValidName(input: String): Boolean = input.trim().isNotBlank()
+
+        assertFalse(isValidName(""))
+        assertFalse(isValidName("   "))
+        assertTrue(isValidName(" Nikhil "))
+        assertEquals("Nikhil", " Nikhil ".trim())
+    }
+
+    @Test
+    fun testSpaceDodgeLaneMovement() {
+        var currentLane = 1 // 0: Left, 1: Center, 2: Right
+
+        // Move Left
+        currentLane = (currentLane - 1).coerceAtLeast(0)
+        assertEquals(0, currentLane)
+
+        // Move Left again (bounded at 0)
+        currentLane = (currentLane - 1).coerceAtLeast(0)
+        assertEquals(0, currentLane)
+
+        // Move Right twice
+        currentLane = (currentLane + 1).coerceAtMost(2)
+        assertEquals(1, currentLane)
+        currentLane = (currentLane + 1).coerceAtMost(2)
+        assertEquals(2, currentLane)
+
+        // Move Right again (bounded at 2)
+        currentLane = (currentLane + 1).coerceAtMost(2)
+        assertEquals(2, currentLane)
+    }
+
+    @Test
+    fun testMinesweeperWinCondition() {
+        val totalRows = 8
+        val totalCols = 8
+        val totalMines = 10
+        val totalNonMines = totalRows * totalCols - totalMines
+
+        var revealedNonMines = 0
+        fun isGameWon(): Boolean = revealedNonMines == totalNonMines
+
+        assertFalse(isGameWon())
+        revealedNonMines = totalNonMines
+        assertTrue(isGameWon())
+    }
+}

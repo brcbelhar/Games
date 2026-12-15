@@ -1,0 +1,151 @@
+package com.nikhil.games
+
+import com.google.gson.Gson
+import com.nikhil.games.data.update.UpdateApiService
+import com.nikhil.games.data.update.UpdateInfo
+import com.nikhil.games.ui.viewmodel.MainViewModel
+import com.nikhil.games.ui.viewmodel.UpdateState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class UpdateUnitTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun testUpdateInfo_JsonParsing() {
+        val jsonContent = """
+            {
+              "versionCode": 2,
+              "versionName": "1.1.0",
+              "releaseNotes": "Performance improvements and bug fixes.",
+              "downloadUrl": "https://example.com/app-release.apk",
+              "forceUpdate": true
+            }
+        """.trimIndent()
+
+        val gson = Gson()
+        val updateInfo = gson.fromJson(jsonContent, UpdateInfo::class.java)
+
+        assertEquals(2, updateInfo.versionCode)
+        assertEquals("1.1.0", updateInfo.versionName)
+        assertEquals("Performance improvements and bug fixes.", updateInfo.releaseNotes)
+        assertEquals("https://example.com/app-release.apk", updateInfo.downloadUrl)
+        assertTrue(updateInfo.forceUpdate)
+    }
+
+    @Test
+    fun testUpdateInfo_VersionComparison() {
+        val currentVersionCode = 1
+
+        val newerInfo = UpdateInfo(
+            versionCode = 2,
+            versionName = "1.1",
+            releaseNotes = "New features",
+            downloadUrl = "http://example.com/apk",
+            forceUpdate = false
+        )
+
+        val sameInfo = UpdateInfo(
+            versionCode = 1,
+            versionName = "1.0",
+            releaseNotes = "No change",
+            downloadUrl = "http://example.com/apk",
+            forceUpdate = false
+        )
+
+        assertTrue(newerInfo.versionCode > currentVersionCode)
+        assertFalse(sameInfo.versionCode > currentVersionCode)
+    }
+
+    @Test
+    fun testMainViewModel_OptionalUpdateState() = runTest {
+        val fakeInfo = UpdateInfo(
+            versionCode = 5,
+            versionName = "2.0.0",
+            releaseNotes = "Major update",
+            downloadUrl = "https://example.com/v2.apk",
+            forceUpdate = false
+        )
+
+        val fakeService = object : UpdateApiService {
+            override suspend fun checkUpdate(url: String): UpdateInfo = fakeInfo
+        }
+
+        val viewModel = MainViewModel(apiService = fakeService)
+        assertEquals(UpdateState.Idle, viewModel.updateState.value)
+
+        viewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.updateState.value
+        assertTrue(state is UpdateState.UpdateAvailable)
+        assertEquals(fakeInfo, (state as UpdateState.UpdateAvailable).updateInfo)
+    }
+
+    @Test
+    fun testMainViewModel_ForceUpdateState() = runTest {
+        val fakeInfo = UpdateInfo(
+            versionCode = 3,
+            versionName = "1.2.0",
+            releaseNotes = "Critical security update",
+            downloadUrl = "https://example.com/v3.apk",
+            forceUpdate = true
+        )
+
+        val fakeService = object : UpdateApiService {
+            override suspend fun checkUpdate(url: String): UpdateInfo = fakeInfo
+        }
+
+        val viewModel = MainViewModel(apiService = fakeService)
+        viewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = false)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.updateState.value
+        assertTrue(state is UpdateState.ForceUpdateRequired)
+        assertEquals(fakeInfo, (state as UpdateState.ForceUpdateRequired).updateInfo)
+    }
+
+    @Test
+    fun testMainViewModel_UpToDateState() = runTest {
+        val fakeInfo = UpdateInfo(
+            versionCode = 1,
+            versionName = "1.0.0",
+            releaseNotes = "Current version",
+            downloadUrl = "https://example.com/v1.apk",
+            forceUpdate = false
+        )
+
+        val fakeService = object : UpdateApiService {
+            override suspend fun checkUpdate(url: String): UpdateInfo = fakeInfo
+        }
+
+        val viewModel = MainViewModel(apiService = fakeService)
+        viewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.updateState.value
+        assertTrue(state is UpdateState.UpToDate)
+    }
+}

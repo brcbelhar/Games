@@ -1,0 +1,297 @@
+package com.nikhil.games
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.UserPreferences
+import com.nikhil.games.ui.screens.AboutScreen
+import com.nikhil.games.ui.screens.BreakoutGameScreen
+import com.nikhil.games.ui.screens.DinoGameScreen
+import com.nikhil.games.ui.screens.ForceUpdateScreen
+import com.nikhil.games.ui.screens.HomeScreen
+import com.nikhil.games.ui.screens.MinesweeperGameScreen
+import com.nikhil.games.ui.screens.NameEntryScreen
+import com.nikhil.games.ui.screens.SnakeGameScreen
+import com.nikhil.games.ui.screens.SpaceDodgeGameScreen
+import com.nikhil.games.ui.screens.TetrisGameScreen
+import com.nikhil.games.ui.screens.UpdateDialog
+import com.nikhil.games.ui.theme.ArcadeDarkBg
+import com.nikhil.games.ui.theme.GamesTheme
+import com.nikhil.games.ui.viewmodel.MainViewModel
+import com.nikhil.games.ui.viewmodel.UpdateState
+
+enum class AppScreen {
+    NAME_ENTRY,
+    HOME,
+    ABOUT,
+    SNAKE,
+    TETRUS,
+    BREAKOUT,
+    DINO,
+    SPACE_DODGE,
+    MINESWEEPER
+}
+
+class MainActivity : ComponentActivity() {
+    private lateinit var userPreferences: UserPreferences
+    private val soundManager = SoundManager()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        userPreferences = UserPreferences(this)
+        soundManager.isSoundEnabled = userPreferences.isSoundEnabled
+
+        // Hide notification bar completely for full immersive arcade experience
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        setContent {
+            GamesTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = ArcadeDarkBg
+                ) {
+                    ArcadeAppContainer(
+                        userPreferences = userPreferences,
+                        soundManager = soundManager,
+                        onExitApp = { finish() }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        soundManager.release()
+    }
+}
+
+@Composable
+fun ArcadeAppContainer(
+    userPreferences: UserPreferences,
+    soundManager: SoundManager,
+    onExitApp: () -> Unit
+) {
+    val context = LocalContext.current
+    val mainViewModel: MainViewModel = viewModel()
+    val updateState by mainViewModel.updateState.collectAsState()
+
+    var isSoundEnabled by remember { mutableStateOf(userPreferences.isSoundEnabled) }
+    var userName by remember { mutableStateOf(userPreferences.userName) }
+    var currentScreen by remember {
+        mutableStateOf(if (userName.isBlank()) AppScreen.NAME_ENTRY else AppScreen.HOME)
+    }
+
+    var snakeHighScore by remember { mutableIntStateOf(userPreferences.snakeHighScore) }
+    var tetrusHighScore by remember { mutableIntStateOf(userPreferences.tetrusHighScore) }
+    var breakoutHighScore by remember { mutableIntStateOf(userPreferences.breakoutHighScore) }
+    var dinoHighScore by remember { mutableIntStateOf(userPreferences.dinoHighScore) }
+    var spaceDodgeHighScore by remember { mutableIntStateOf(userPreferences.spaceDodgeHighScore) }
+    var minesweeperHighScore by remember { mutableIntStateOf(userPreferences.minesweeperHighScore) }
+
+    // Automatic check for updates on startup
+    LaunchedEffect(Unit) {
+        mainViewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = false)
+    }
+
+    // System Back Button Handling
+    BackHandler(enabled = true) {
+        when (currentScreen) {
+            AppScreen.SNAKE, AppScreen.TETRUS, AppScreen.BREAKOUT, AppScreen.DINO, AppScreen.SPACE_DODGE, AppScreen.MINESWEEPER, AppScreen.ABOUT -> {
+                currentScreen = AppScreen.HOME
+            }
+            AppScreen.NAME_ENTRY -> {
+                if (userPreferences.isNameSaved) {
+                    currentScreen = AppScreen.HOME
+                } else {
+                    onExitApp()
+                }
+            }
+            AppScreen.HOME -> {
+                onExitApp()
+            }
+        }
+    }
+
+    // Check if Force Update is active
+    val currentUpdateState = updateState
+    if (currentUpdateState is UpdateState.ForceUpdateRequired) {
+        ForceUpdateScreen(
+            updateInfo = currentUpdateState.updateInfo,
+            onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo.downloadUrl) }
+        )
+        return
+    }
+
+    // Display Optional Update Dialog if available
+    if (currentUpdateState is UpdateState.UpdateAvailable) {
+        UpdateDialog(
+            updateInfo = currentUpdateState.updateInfo,
+            onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo.downloadUrl) },
+            onDismissClick = { mainViewModel.dismissUpdateDialog() }
+        )
+    }
+
+    when (currentScreen) {
+        AppScreen.NAME_ENTRY -> {
+            NameEntryScreen(
+                initialName = userName,
+                onNameSubmitted = { newName ->
+                    userPreferences.userName = newName
+                    userName = newName
+                    currentScreen = AppScreen.HOME
+                },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.HOME -> {
+            HomeScreen(
+                userName = userName,
+                snakeHighScore = snakeHighScore,
+                tetrusHighScore = tetrusHighScore,
+                breakoutHighScore = breakoutHighScore,
+                dinoHighScore = dinoHighScore,
+                spaceDodgeHighScore = spaceDodgeHighScore,
+                minesweeperHighScore = minesweeperHighScore,
+                isSoundEnabled = isSoundEnabled,
+                onToggleSound = {
+                    val newState = !isSoundEnabled
+                    isSoundEnabled = newState
+                    userPreferences.isSoundEnabled = newState
+                    soundManager.isSoundEnabled = newState
+                },
+                onChangeNameClicked = {
+                    currentScreen = AppScreen.NAME_ENTRY
+                },
+                onOpenAbout = {
+                    currentScreen = AppScreen.ABOUT
+                },
+                onStartSnake = { currentScreen = AppScreen.SNAKE },
+                onStartTetrus = { currentScreen = AppScreen.TETRUS },
+                onStartBreakout = { currentScreen = AppScreen.BREAKOUT },
+                onStartDino = { currentScreen = AppScreen.DINO },
+                onStartSpaceDodge = { currentScreen = AppScreen.SPACE_DODGE },
+                onStartMinesweeper = { currentScreen = AppScreen.MINESWEEPER },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.ABOUT -> {
+            AboutScreen(
+                currentVersionName = "1.0",
+                currentVersionCode = 1,
+                updateState = updateState,
+                onCheckForUpdates = { mainViewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = true) },
+                onStartDownload = { downloadUrl -> mainViewModel.startDownload(context, downloadUrl) },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.SNAKE -> {
+            SnakeGameScreen(
+                highScore = snakeHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > snakeHighScore) {
+                        userPreferences.snakeHighScore = newScore
+                        snakeHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.TETRUS -> {
+            TetrisGameScreen(
+                highScore = tetrusHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > tetrusHighScore) {
+                        userPreferences.tetrusHighScore = newScore
+                        tetrusHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.BREAKOUT -> {
+            BreakoutGameScreen(
+                highScore = breakoutHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > breakoutHighScore) {
+                        userPreferences.breakoutHighScore = newScore
+                        breakoutHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.DINO -> {
+            DinoGameScreen(
+                highScore = dinoHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > dinoHighScore) {
+                        userPreferences.dinoHighScore = newScore
+                        dinoHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.SPACE_DODGE -> {
+            SpaceDodgeGameScreen(
+                highScore = spaceDodgeHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > spaceDodgeHighScore) {
+                        userPreferences.spaceDodgeHighScore = newScore
+                        spaceDodgeHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+
+        AppScreen.MINESWEEPER -> {
+            MinesweeperGameScreen(
+                highScore = minesweeperHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > minesweeperHighScore) {
+                        userPreferences.minesweeperHighScore = newScore
+                        minesweeperHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager
+            )
+        }
+    }
+}
