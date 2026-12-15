@@ -22,6 +22,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -92,8 +93,8 @@ tasks.register("publishUpdate") {
         }
 
         val releaseApkDir = File(buildDir, "outputs/apk/release")
-        val apkFile = File(releaseApkDir, "app-release-unsigned.apk").takeIf { it.exists() }
-            ?: File(releaseApkDir, "app-release.apk").takeIf { it.exists() }
+        val apkFile = File(releaseApkDir, "app-release.apk").takeIf { it.exists() }
+            ?: File(releaseApkDir, "app-release-unsigned.apk").takeIf { it.exists() }
             ?: releaseApkDir.listFiles()?.firstOrNull { it.extension == "apk" }
 
         val targetApk = File(updateDir, "app-release.apk")
