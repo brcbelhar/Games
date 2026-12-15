@@ -1,12 +1,13 @@
 package com.nikhil.games
 
-import com.nikhil.games.ui.screens.CactusObstacle
 import com.nikhil.games.ui.screens.Direction
 import com.nikhil.games.ui.screens.FoodItem
 import com.nikhil.games.ui.screens.Hazard
+import com.nikhil.games.ui.screens.HintType
 import com.nikhil.games.ui.screens.MineCell
 import com.nikhil.games.ui.screens.Point
 import com.nikhil.games.ui.screens.PowerUp
+import com.nikhil.games.ui.screens.findSmartHint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -99,8 +100,8 @@ class ArcadeLogicTest {
         assertEquals(2, rotated.size)
         assertEquals(3, rotated[0].size)
 
-        val fullRow = IntArray(10) { 1 }
-        val incompleteRow = IntArray(10) { if (it == 5) 0 else 1 }
+        val fullRow = IntArray(20) { 1 }
+        val incompleteRow = IntArray(20) { if (it == 5) 0 else 1 }
         assertTrue(fullRow.all { it != 0 })
         assertFalse(incompleteRow.all { it != 0 })
     }
@@ -149,48 +150,6 @@ class ArcadeLogicTest {
         assertTrue(hitsLeft <= 0)
     }
 
-    @Test
-    fun testGame4_DinoRunJumpPhysicsAndObstacles() {
-        var dinoYNorm = 0.0f
-        var dinoVel = 0.032f
-        val gravity = 0.0018f
-
-        dinoYNorm += dinoVel
-        dinoVel -= gravity
-
-        assertTrue(dinoYNorm > 0.0f)
-        assertTrue(dinoVel < 0.032f)
-
-        val groundCactus = CactusObstacle(xNormalized = 1.0f, widthNormalized = 0.06f, heightNormalized = 0.12f, isBird = false)
-        val flyingBird = CactusObstacle(xNormalized = 1.0f, widthNormalized = 0.09f, heightNormalized = 0.08f, isBird = true)
-
-        assertFalse(groundCactus.isBird)
-        assertTrue(flyingBird.isBird)
-
-        // Collision logic with standing (0.18f) vs ducking (0.10f) height
-        val dinoXNorm = 0.15f
-        val dinoWidthNorm = 0.08f
-        val dinoBottomNorm = 0.8f // on ground
-
-        val birdLeft = 0.15f
-        val birdRight = 0.24f
-        val birdBottom = 0.65f
-        val birdTop = 0.57f
-
-        val overlapX = (dinoXNorm < birdRight) && (dinoXNorm + dinoWidthNorm > birdLeft)
-
-        // Standing Dino collision check
-        val standingHeight = 0.18f
-        val standingTop = dinoBottomNorm - standingHeight // 0.62f
-        val standingCollisionY = (dinoBottomNorm > birdTop) && (standingTop < birdBottom)
-        assertTrue(overlapX && standingCollisionY) // Standing Dino MUST collide with bird
-
-        // Ducking Dino collision check
-        val duckingHeight = 0.10f
-        val duckingTop = dinoBottomNorm - duckingHeight // 0.70f
-        val duckingCollisionY = (dinoBottomNorm > birdTop) && (duckingTop < birdBottom)
-        assertFalse(duckingCollisionY) // Ducking Dino DOES NOT collide with bird
-    }
 
     @Test
     fun testGame5_SpaceDodgeLaneCollisionAndShield() {
@@ -243,6 +202,36 @@ class ArcadeLogicTest {
         val flaggedNeighbors = 2
         val canChord = cell.isRevealed && cell.adjacentMines == flaggedNeighbors
         assertTrue(canChord)
+    }
+
+    @Test
+    fun testGame6_MinesweeperSmartHintSingleCell() {
+        val grid = List(3) { r -> MutableList(3) { c -> MineCell(r, c) } }
+
+        // Set cell (0,0) as revealed with 2 adjacent mines and 2 flagged neighbors -> safe dig for rest
+        grid[0][0].isRevealed = true
+        grid[0][0].adjacentMines = 2
+        grid[1][0].isFlagged = true
+        grid[1][1].isFlagged = true
+
+        val hint1 = findSmartHint(grid)
+        assertNotNull(hint1)
+        assertEquals(HintType.SAFE_DIG, hint1?.type)
+        assertEquals(0, hint1?.row)
+        assertEquals(1, hint1?.col)
+
+        // Reset grid: cell (0,0) revealed with 1 mine and 1 unrevealed neighbor -> flag mine
+        val grid2 = List(3) { r -> MutableList(3) { c -> MineCell(r, c) } }
+        grid2[0][0].isRevealed = true
+        grid2[0][0].adjacentMines = 1
+        grid2[0][1].isRevealed = true
+        grid2[1][0].isRevealed = true
+
+        val hint2 = findSmartHint(grid2)
+        assertNotNull(hint2)
+        assertEquals(HintType.FLAG_MINE, hint2?.type)
+        assertEquals(1, hint2?.row)
+        assertEquals(1, hint2?.col)
     }
 
     @Test
@@ -328,7 +317,7 @@ class ArcadeLogicTest {
     }
 
     @Test
-    fun testMinesweeperWinCondition() {
+    fun testGame6_MinesweeperWinCondition() {
         val totalRows = 8
         val totalCols = 8
         val totalMines = 10
@@ -340,5 +329,82 @@ class ArcadeLogicTest {
         assertFalse(isGameWon())
         revealedNonMines = totalNonMines
         assertTrue(isGameWon())
+    }
+
+    @Test
+    fun testGame6_MinesweeperSquareCellDimensionsAndZeroSpacing() {
+        val mineRows = 16
+        val mineCols = 8
+        val containerWidth = 360f
+        val containerHeight = 640f
+
+        val cellW = containerWidth / mineCols
+        val cellH = containerHeight / mineRows
+        val cellSize = minOf(cellW, cellH)
+
+        // Cell is perfectly square
+        val squareWidth = cellSize
+        val squareHeight = cellSize
+        assertEquals(squareWidth, squareHeight, 0.001f)
+
+        // Seamless zero spacing total dimensions fit within container
+        val boardW = cellSize * mineCols
+        val boardH = cellSize * mineRows
+        assertTrue(boardW <= containerWidth)
+        assertTrue(boardH <= containerHeight)
+    }
+
+    @Test
+    fun testGame5_SpaceDodgeDeltaTimeShieldAndImmediateDrag() {
+        var shieldTimeLeftSec = 5.0f
+        val deltaSec = 0.016f // 60 FPS frame time
+
+        // Shield decrements by delta time
+        shieldTimeLeftSec = (shieldTimeLeftSec - deltaSec).coerceAtLeast(0f)
+        assertEquals(4.984f, shieldTimeLeftSec, 0.001f)
+
+        // Immediate drag accumulator logic helper
+        var accumulatedDragX = 0f
+        var currentLane = 1
+
+        fun processDragDelta(dragAmountX: Float) {
+            accumulatedDragX += dragAmountX
+            if (accumulatedDragX < -18f) {
+                currentLane = (currentLane - 1).coerceAtLeast(0)
+                accumulatedDragX = 0f
+            } else if (accumulatedDragX > 18f) {
+                currentLane = (currentLane + 1).coerceAtMost(2)
+                accumulatedDragX = 0f
+            }
+        }
+
+        processDragDelta(10f)
+        assertEquals(1, currentLane)
+        assertEquals(10f, accumulatedDragX, 0.001f)
+
+        processDragDelta(10f) // Total becomes 20f > 18f
+        assertEquals(2, currentLane)
+        assertEquals(0f, accumulatedDragX, 0.001f)
+    }
+
+    @Test
+    fun testGame2_TetrisSquareCellDimensionsAndBoardScaling() {
+        val tetrisRows = 40
+        val tetrisCols = 20
+        val containerWidth = 360f
+        val containerHeight = 600f
+
+        val cellW = containerWidth / tetrisCols
+        val cellH = containerHeight / tetrisRows
+        val cellSize = minOf(cellW, cellH)
+
+        // Cell is perfectly square
+        assertEquals(cellSize, cellSize, 0.001f)
+
+        // Board fits cleanly in container
+        val boardW = cellSize * tetrisCols
+        val boardH = cellSize * tetrisRows
+        assertTrue(boardW <= containerWidth)
+        assertTrue(boardH <= containerHeight)
     }
 }

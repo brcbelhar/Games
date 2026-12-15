@@ -24,7 +24,6 @@ import com.nikhil.games.audio.SoundManager
 import com.nikhil.games.data.UserPreferences
 import com.nikhil.games.ui.screens.AboutScreen
 import com.nikhil.games.ui.screens.BreakoutGameScreen
-import com.nikhil.games.ui.screens.DinoGameScreen
 import com.nikhil.games.ui.screens.ForceUpdateScreen
 import com.nikhil.games.ui.screens.HomeScreen
 import com.nikhil.games.ui.screens.MinesweeperGameScreen
@@ -45,7 +44,6 @@ enum class AppScreen {
     SNAKE,
     TETRUS,
     BREAKOUT,
-    DINO,
     SPACE_DODGE,
     MINESWEEPER
 }
@@ -129,7 +127,6 @@ fun ArcadeAppContainer(
     var snakeHighScore by remember { mutableIntStateOf(userPreferences.snakeHighScore) }
     var tetrusHighScore by remember { mutableIntStateOf(userPreferences.tetrusHighScore) }
     var breakoutHighScore by remember { mutableIntStateOf(userPreferences.breakoutHighScore) }
-    var dinoHighScore by remember { mutableIntStateOf(userPreferences.dinoHighScore) }
     var spaceDodgeHighScore by remember { mutableIntStateOf(userPreferences.spaceDodgeHighScore) }
     var minesweeperHighScore by remember { mutableIntStateOf(userPreferences.minesweeperHighScore) }
 
@@ -141,7 +138,7 @@ fun ArcadeAppContainer(
     // System Back Button Handling
     BackHandler(enabled = true) {
         when (currentScreen) {
-            AppScreen.SNAKE, AppScreen.TETRUS, AppScreen.BREAKOUT, AppScreen.DINO, AppScreen.SPACE_DODGE, AppScreen.MINESWEEPER, AppScreen.ABOUT -> {
+            AppScreen.SNAKE, AppScreen.TETRUS, AppScreen.BREAKOUT, AppScreen.SPACE_DODGE, AppScreen.MINESWEEPER, AppScreen.ABOUT -> {
                 currentScreen = AppScreen.HOME
             }
             AppScreen.NAME_ENTRY -> {
@@ -195,7 +192,6 @@ fun ArcadeAppContainer(
                 snakeHighScore = snakeHighScore,
                 tetrusHighScore = tetrusHighScore,
                 breakoutHighScore = breakoutHighScore,
-                dinoHighScore = dinoHighScore,
                 spaceDodgeHighScore = spaceDodgeHighScore,
                 minesweeperHighScore = minesweeperHighScore,
                 isSoundEnabled = isSoundEnabled,
@@ -214,7 +210,6 @@ fun ArcadeAppContainer(
                 onStartSnake = { currentScreen = AppScreen.SNAKE },
                 onStartTetrus = { currentScreen = AppScreen.TETRUS },
                 onStartBreakout = { currentScreen = AppScreen.BREAKOUT },
-                onStartDino = { currentScreen = AppScreen.DINO },
                 onStartSpaceDodge = { currentScreen = AppScreen.SPACE_DODGE },
                 onStartMinesweeper = { currentScreen = AppScreen.MINESWEEPER },
                 soundManager = soundManager
@@ -275,19 +270,6 @@ fun ArcadeAppContainer(
             )
         }
 
-        AppScreen.DINO -> {
-            DinoGameScreen(
-                highScore = dinoHighScore,
-                onScoreUpdated = { newScore ->
-                    if (newScore > dinoHighScore) {
-                        userPreferences.dinoHighScore = newScore
-                        dinoHighScore = newScore
-                    }
-                },
-                onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
-            )
-        }
 
         AppScreen.SPACE_DODGE -> {
             SpaceDodgeGameScreen(

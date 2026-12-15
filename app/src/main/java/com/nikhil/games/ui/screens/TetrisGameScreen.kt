@@ -3,19 +3,21 @@ package com.nikhil.games.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,6 +48,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,8 +66,8 @@ import com.nikhil.games.ui.theme.NeonRed
 import com.nikhil.games.ui.theme.NeonYellow
 import kotlinx.coroutines.delay
 
-private const val TETRIS_COLS = 10
-private const val TETRIS_ROWS = 20
+private const val TETRIS_COLS = 20
+private const val TETRIS_ROWS = 40
 
 data class Tetromino(
     val matrix: List<List<Int>>,
@@ -91,6 +95,7 @@ fun TetrisGameScreen(
     var gridColors by remember { mutableStateOf(Array(TETRIS_ROWS) { Array(TETRIS_COLS) { Color.Black } }) }
 
     var currentShape by remember { mutableStateOf(SHAPES.random()) }
+    var nextShape by remember { mutableStateOf(SHAPES.random()) }
     var currentX by remember { mutableIntStateOf(TETRIS_COLS / 2 - 1) }
     var currentY by remember { mutableIntStateOf(0) }
 
@@ -184,7 +189,8 @@ fun TetrisGameScreen(
             soundManager?.playSound(SoundEffect.DROP)
         }
 
-        currentShape = SHAPES.random()
+        currentShape = nextShape
+        nextShape = SHAPES.random()
         currentX = TETRIS_COLS / 2 - 1
         currentY = 0
 
@@ -243,6 +249,7 @@ fun TetrisGameScreen(
         grid = Array(TETRIS_ROWS) { IntArray(TETRIS_COLS) { 0 } }
         gridColors = Array(TETRIS_ROWS) { Array(TETRIS_COLS) { Color.Black } }
         currentShape = SHAPES.random()
+        nextShape = SHAPES.random()
         currentX = TETRIS_COLS / 2 - 1
         currentY = 0
         linesCleared = 0
@@ -263,10 +270,10 @@ fun TetrisGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(16.dp),
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Toolbar
+        // Toolbar Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -281,8 +288,8 @@ fun TetrisGameScreen(
             }
 
             Text(
-                text = "TETRUS",
-                fontSize = 22.sp,
+                text = "TETRIS",
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeonCyan
             )
@@ -302,189 +309,349 @@ fun TetrisGameScreen(
             }
         }
 
-        // Score header
-        Row(
+        // Info Header Bar (SCORE, LINES, HIGH, NEXT PREVIEW)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ArcadeCardBg),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .padding(vertical = 4.dp)
         ) {
-            Text(text = "SCORE: $score", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-            Text(text = "LINES: $linesCleared", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
-            Text(text = "HIGH: $highScore", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "SCORE", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "LINES", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(text = "$linesCleared", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "HIGH", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                }
+
+                // Dedicated NEXT Piece Preview
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "NEXT", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 34.dp)
+                            .background(Color(0xFF1E1E2C), shape = RoundedCornerShape(6.dp))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.4f), shape = RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                            val pRows = nextShape.matrix.size
+                            val pCols = nextShape.matrix[0].size
+                            val cellSize = (size.height / pRows).coerceAtMost(size.width / pCols)
+                            val startX = (size.width - pCols * cellSize) / 2f
+                            val startY = (size.height - pRows * cellSize) / 2f
+
+                            for (r in 0 until pRows) {
+                                for (c in 0 until pCols) {
+                                    if (nextShape.matrix[r][c] != 0) {
+                                        drawRoundRect(
+                                            color = nextShape.color,
+                                            topLeft = Offset(startX + c * cellSize, startY + r * cellSize),
+                                            size = Size(cellSize - 1.5f, cellSize - 1.5f),
+                                            cornerRadius = CornerRadius(3f, 3f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Main Board Canvas
-        Box(
+        // Dynamic Board Container (Calculates exact 10x20 cell size using BoxWithConstraints)
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .aspectRatio(10f / 20f)
-                .background(ArcadeCardBg, shape = RoundedCornerShape(12.dp)),
+                .fillMaxWidth()
+                .background(ArcadeCardBg, shape = RoundedCornerShape(16.dp))
+                .padding(6.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-                val cellW = size.width / TETRIS_COLS
-                val cellH = size.height / TETRIS_ROWS
+            val maxW = this.maxWidth
+            val maxH = this.maxHeight
+            @Suppress("UNUSED_VARIABLE")
+            val c = this.constraints
+            val cellW = maxW / TETRIS_COLS
+            val cellH = maxH / TETRIS_ROWS
+            val cellSize = minOf(cellW, cellH)
+            val boardW = cellSize * TETRIS_COLS
+            val boardH = cellSize * TETRIS_ROWS
 
-                // Grid background & locked pieces
-                for (r in 0 until TETRIS_ROWS) {
-                    for (c in 0 until TETRIS_COLS) {
-                        drawRect(
-                            color = Color.White.copy(alpha = 0.04f),
-                            topLeft = Offset(c * cellW, r * cellH),
-                            size = Size(cellW - 1f, cellH - 1f)
-                        )
-                        if (grid[r][c] != 0) {
-                            drawRoundRect(
-                                color = gridColors[r][c],
-                                topLeft = Offset(c * cellW + 1f, r * cellH + 1f),
-                                size = Size(cellW - 2f, cellH - 2f),
-                                cornerRadius = CornerRadius(4f, 4f)
-                            )
-                        }
-                    }
-                }
-
-                // Draw Ghost Preview Piece
-                if (status == GameStatus.RUNNING) {
-                    val ghostY = getGhostY()
-                    for (r in currentShape.matrix.indices) {
-                        for (c in currentShape.matrix[r].indices) {
-                            if (currentShape.matrix[r][c] != 0) {
-                                val drawX = (currentX + c) * cellW
-                                val drawY = (ghostY + r) * cellH
-                                drawRoundRect(
-                                    color = currentShape.color.copy(alpha = 0.25f),
-                                    topLeft = Offset(drawX + 1f, drawY + 1f),
-                                    size = Size(cellW - 2f, cellH - 2f),
-                                    cornerRadius = CornerRadius(4f, 4f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Active piece
-                if (status == GameStatus.RUNNING || status == GameStatus.PAUSED) {
-                    for (r in currentShape.matrix.indices) {
-                        for (c in currentShape.matrix[r].indices) {
-                            if (currentShape.matrix[r][c] != 0) {
-                                val drawX = (currentX + c) * cellW
-                                val drawY = (currentY + r) * cellH
-                                drawRoundRect(
-                                    color = currentShape.color,
-                                    topLeft = Offset(drawX + 1f, drawY + 1f),
-                                    size = Size(cellW - 2f, cellH - 2f),
-                                    cornerRadius = CornerRadius(4f, 4f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Status overlay
-            if (status != GameStatus.RUNNING) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.88f)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = when (status) {
-                                GameStatus.READY -> "TETRUS"
-                                GameStatus.PAUSED -> "PAUSED"
-                                GameStatus.GAME_OVER -> "GAME OVER!"
-                                else -> ""
+            Box(
+                modifier = Modifier
+                    .size(boardW, boardH)
+                    .border(1.5.dp, NeonCyan.copy(alpha = 0.6f), RectangleShape)
+                    .pointerInput(Unit) {
+                        var accumulatedDragX = 0f
+                        var accumulatedDragY = 0f
+                        detectDragGestures(
+                            onDragStart = {
+                                accumulatedDragX = 0f
+                                accumulatedDragY = 0f
                             },
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (status == GameStatus.GAME_OVER) NeonRed else NeonCyan
-                        )
+                            onDragEnd = {
+                                accumulatedDragX = 0f
+                                accumulatedDragY = 0f
+                            },
+                            onDragCancel = {
+                                accumulatedDragX = 0f
+                                accumulatedDragY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                accumulatedDragX += dragAmount.x
+                                accumulatedDragY += dragAmount.y
 
-                        if (status == GameStatus.GAME_OVER) {
-                            Text(text = "Final Score: $score", fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Button(
-                            onClick = {
-                                if (status == GameStatus.PAUSED) {
-                                    status = GameStatus.RUNNING
-                                    soundManager?.playSound(SoundEffect.CLICK)
-                                } else {
-                                    restartGame()
+                                if (accumulatedDragX < -20f) {
+                                    moveLeft()
+                                    accumulatedDragX = 0f
+                                } else if (accumulatedDragX > 20f) {
+                                    moveRight()
+                                    accumulatedDragX = 0f
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black)
-                        ) {
-                            Icon(
-                                imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Refresh,
-                                contentDescription = if (status == GameStatus.PAUSED) "Resume" else "Restart"
+
+                                if (accumulatedDragY > 24f) {
+                                    softDrop()
+                                    accumulatedDragY = 0f
+                                }
+                            }
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            rotate()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cw = cellSize.toPx()
+                    val ch = cellSize.toPx()
+
+                    // Grid background lines & locked blocks
+                    for (r in 0 until TETRIS_ROWS) {
+                        for (c in 0 until TETRIS_COLS) {
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.04f),
+                                topLeft = Offset(c * cw, r * ch),
+                                size = Size(cw - 0.5f, ch - 0.5f)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            if (grid[r][c] != 0) {
+                                val blockColor = gridColors[r][c]
+                                val left = c * cw + 1f
+                                val top = r * ch + 1f
+                                val bw = cw - 2f
+                                val bh = ch - 2f
+
+                                drawRoundRect(
+                                    color = blockColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(bw, bh),
+                                    cornerRadius = CornerRadius(4f, 4f)
+                                )
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.3f),
+                                    topLeft = Offset(left + 1f, top + 1f),
+                                    size = Size(bw * 0.45f, bh * 0.45f),
+                                    cornerRadius = CornerRadius(2f, 2f)
+                                )
+                            }
+                        }
+                    }
+
+                    // Ghost Preview Piece
+                    if (status == GameStatus.RUNNING) {
+                        val ghostY = getGhostY()
+                        for (r in currentShape.matrix.indices) {
+                            for (c in currentShape.matrix[r].indices) {
+                                if (currentShape.matrix[r][c] != 0) {
+                                    val drawX = (currentX + c) * cw
+                                    val drawY = (ghostY + r) * ch
+                                    drawRoundRect(
+                                        color = currentShape.color.copy(alpha = 0.22f),
+                                        topLeft = Offset(drawX + 1f, drawY + 1f),
+                                        size = Size(cw - 2f, ch - 2f),
+                                        cornerRadius = CornerRadius(4f, 4f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Active Falling Piece
+                    if (status == GameStatus.RUNNING || status == GameStatus.PAUSED) {
+                        for (r in currentShape.matrix.indices) {
+                            for (c in currentShape.matrix[r].indices) {
+                                if (currentShape.matrix[r][c] != 0) {
+                                    val left = (currentX + c) * cw + 1f
+                                    val top = (currentY + r) * ch + 1f
+                                    val bw = cw - 2f
+                                    val bh = ch - 2f
+
+                                    drawRoundRect(
+                                        color = currentShape.color,
+                                        topLeft = Offset(left, top),
+                                        size = Size(bw, bh),
+                                        cornerRadius = CornerRadius(4f, 4f)
+                                    )
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = 0.35f),
+                                        topLeft = Offset(left + 1f, top + 1f),
+                                        size = Size(bw * 0.45f, bh * 0.45f),
+                                        cornerRadius = CornerRadius(2f, 2f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Overlay dialog
+                if (status != GameStatus.RUNNING) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.88f)),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
                                 text = when (status) {
-                                    GameStatus.READY -> "START"
-                                    GameStatus.PAUSED -> "RESUME"
-                                    else -> "PLAY AGAIN"
+                                    GameStatus.READY -> "TETRIS"
+                                    GameStatus.PAUSED -> "PAUSED"
+                                    GameStatus.GAME_OVER -> "GAME OVER!"
+                                    else -> ""
                                 },
-                                fontWeight = FontWeight.Bold
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (status == GameStatus.GAME_OVER) NeonRed else NeonCyan
                             )
+
+                            if (status == GameStatus.GAME_OVER) {
+                                Text(text = "Final Score: $score", fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
+                                if (score > highScore && score > 0) {
+                                    Text(text = "★ NEW HIGH SCORE! ★", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonYellow, modifier = Modifier.padding(top = 4.dp))
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Button(
+                                onClick = {
+                                    if (status == GameStatus.PAUSED) {
+                                        status = GameStatus.RUNNING
+                                        soundManager?.playSound(SoundEffect.CLICK)
+                                    } else {
+                                        restartGame()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black)
+                            ) {
+                                Icon(
+                                    imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Refresh,
+                                    contentDescription = if (status == GameStatus.PAUSED) "Resume" else "Restart"
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when (status) {
+                                        GameStatus.READY -> "START GAME"
+                                        GameStatus.PAUSED -> "RESUME"
+                                        else -> "PLAY AGAIN"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Control Buttons
+        // Arcade Touch Controls Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
+            Button(
                 onClick = { moveLeft() },
-                modifier = Modifier.size(52.dp).background(ArcadeCardBg, CircleShape)
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(end = 2.dp)
             ) {
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left", tint = NeonCyan)
+                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left", modifier = Modifier.size(20.dp))
             }
 
-            IconButton(
+            Button(
                 onClick = { rotate() },
-                modifier = Modifier.size(52.dp).background(ArcadeCardBg, CircleShape)
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonYellow),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(horizontal = 2.dp)
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Rotate", tint = NeonYellow)
+                Icon(Icons.Default.Refresh, contentDescription = "Rotate", modifier = Modifier.size(20.dp))
             }
 
-            IconButton(
+            Button(
                 onClick = { softDrop() },
-                modifier = Modifier.size(52.dp).background(ArcadeCardBg, CircleShape)
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(horizontal = 2.dp)
             ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down", tint = NeonCyan)
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down", modifier = Modifier.size(20.dp))
             }
 
-            IconButton(
+            Button(
                 onClick = { hardDrop() },
-                modifier = Modifier.size(52.dp).background(ArcadeCardBg, CircleShape)
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonPink),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(horizontal = 2.dp)
             ) {
-                Icon(Icons.Default.ArrowDownward, contentDescription = "Drop", tint = NeonPink)
+                Icon(Icons.Default.ArrowDownward, contentDescription = "Hard Drop", modifier = Modifier.size(20.dp))
             }
 
-            IconButton(
+            Button(
                 onClick = { moveRight() },
-                modifier = Modifier.size(52.dp).background(ArcadeCardBg, CircleShape)
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(start = 2.dp)
             ) {
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right", tint = NeonCyan)
+                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right", modifier = Modifier.size(20.dp))
             }
         }
     }

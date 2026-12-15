@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GridOn
@@ -60,7 +59,6 @@ fun HomeScreen(
     snakeHighScore: Int,
     tetrusHighScore: Int,
     breakoutHighScore: Int,
-    dinoHighScore: Int,
     spaceDodgeHighScore: Int,
     minesweeperHighScore: Int,
     isSoundEnabled: Boolean = true,
@@ -70,7 +68,6 @@ fun HomeScreen(
     onStartSnake: () -> Unit,
     onStartTetrus: () -> Unit,
     onStartBreakout: () -> Unit,
-    onStartDino: () -> Unit,
     onStartSpaceDodge: () -> Unit,
     onStartMinesweeper: () -> Unit,
     soundManager: SoundManager? = null
@@ -203,7 +200,6 @@ fun HomeScreen(
                     HighScoreItem(title = "Snake", score = snakeHighScore, color = NeonGreen)
                     HighScoreItem(title = "Tetrus", score = tetrusHighScore, color = NeonCyan)
                     HighScoreItem(title = "Breakout", score = breakoutHighScore, color = NeonOrange)
-                    HighScoreItem(title = "Dino", score = dinoHighScore, color = NeonYellow)
                     HighScoreItem(title = "Dodge", score = spaceDodgeHighScore, color = NeonPurple)
                     HighScoreItem(title = "Mines", score = minesweeperHighScore, color = NeonPink)
                 }
@@ -253,16 +249,6 @@ fun HomeScreen(
             onClick = { launchGame(onStartBreakout) }
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Game 4: Dino Run
-        GameCard(
-            title = "Dino Run",
-            subtitle = "Jump over cacti and obstacles in this retro infinite runner!",
-            accentColor = NeonYellow,
-            icon = Icons.Default.DirectionsRun,
-            onClick = { launchGame(onStartDino) }
-        )
 
         Spacer(modifier = Modifier.height(16.dp))
 

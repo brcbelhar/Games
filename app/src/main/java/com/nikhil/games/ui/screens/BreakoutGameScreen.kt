@@ -47,6 +47,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -426,18 +428,69 @@ fun BreakoutGameScreen(
                     }
                 }
 
-                // Draw Falling Power-ups
+                // Draw Falling Power-ups (Unique Shapes)
                 for (p in powerUps) {
-                    val pColor = when (p.type) {
-                        PowerUpType.WIDE_PADDLE -> NeonPurple
-                        PowerUpType.EXTRA_LIFE -> NeonRed
-                        PowerUpType.BONUS_POINTS -> NeonYellow
+                    val px = p.xNorm * w
+                    val py = p.yNorm * h
+                    val pr = w * 0.028f
+
+                    when (p.type) {
+                        PowerUpType.WIDE_PADDLE -> {
+                            // Horizontal Capsule Pill Shape
+                            val pillW = pr * 2.4f
+                            val pillH = pr * 1.2f
+                            drawRoundRect(
+                                color = NeonPurple,
+                                topLeft = Offset(px - pillW / 2f, py - pillH / 2f),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                            )
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(px - pillW / 2f, py - pillH / 2f),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+                                style = Stroke(width = 2f)
+                            )
+                        }
+
+                        PowerUpType.EXTRA_LIFE -> {
+                            // Floating Glowing Heart Shape
+                            val heartPath = Path().apply {
+                                moveTo(px, py + pr * 0.8f)
+                                cubicTo(
+                                    px - pr * 1.2f, py,
+                                    px - pr * 1.2f, py - pr * 1.1f,
+                                    px, py - pr * 0.4f
+                                )
+                                cubicTo(
+                                    px + pr * 1.2f, py - pr * 1.1f,
+                                    px + pr * 1.2f, py,
+                                    px, py + pr * 0.8f
+                                )
+                                close()
+                            }
+                            drawPath(heartPath, color = NeonRed)
+                            drawPath(heartPath, color = Color.White, style = Stroke(width = 1.5f))
+                        }
+
+                        PowerUpType.BONUS_POINTS -> {
+                            // 4-Point Diamond Star Coin Shape
+                            val starPath = Path().apply {
+                                moveTo(px, py - pr * 1.2f)
+                                lineTo(px + pr * 0.4f, py - pr * 0.4f)
+                                lineTo(px + pr * 1.2f, py)
+                                lineTo(px + pr * 0.4f, py + pr * 0.4f)
+                                lineTo(px, py + pr * 1.2f)
+                                lineTo(px - pr * 0.4f, py + pr * 0.4f)
+                                lineTo(px - pr * 1.2f, py)
+                                lineTo(px - pr * 0.4f, py - pr * 0.4f)
+                                close()
+                            }
+                            drawPath(starPath, color = NeonYellow)
+                            drawCircle(color = Color.White, radius = pr * 0.35f, center = Offset(px, py))
+                        }
                     }
-                    drawCircle(
-                        color = pColor,
-                        radius = w * 0.025f,
-                        center = Offset(p.xNorm * w, p.yNorm * h)
-                    )
                 }
 
                 // Draw Paddle
@@ -493,6 +546,9 @@ fun BreakoutGameScreen(
                         if (status == GameStatus.GAME_OVER) {
                             Text(text = "Final Score: $score", fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
                             Text(text = "Highest Level: $level", fontSize = 14.sp, color = NeonOrange, modifier = Modifier.padding(top = 4.dp))
+                            if (score > highScore && score > 0) {
+                                Text(text = "★ NEW HIGH SCORE! ★", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonYellow, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))

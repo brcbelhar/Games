@@ -40,14 +40,6 @@ class UserPreferences(context: Context) {
             }
         }
 
-    var dinoHighScore: Int
-        get() = prefs.getInt(KEY_DINO_HIGH_SCORE, 0)
-        set(value) {
-            if (value > dinoHighScore) {
-                prefs.edit().putInt(KEY_DINO_HIGH_SCORE, value).apply()
-            }
-        }
-
     var spaceDodgeHighScore: Int
         get() = prefs.getInt(KEY_SPACE_DODGE_HIGH_SCORE, 0)
         set(value) {
@@ -79,7 +71,6 @@ class UserPreferences(context: Context) {
         private const val KEY_SNAKE_HIGH_SCORE = "key_snake_high_score"
         private const val KEY_TETRUS_HIGH_SCORE = "key_tetrus_high_score"
         private const val KEY_BREAKOUT_HIGH_SCORE = "key_breakout_high_score"
-        private const val KEY_DINO_HIGH_SCORE = "key_dino_high_score"
         private const val KEY_SPACE_DODGE_HIGH_SCORE = "key_space_dodge_high_score"
         private const val KEY_MINESWEEPER_HIGH_SCORE = "key_minesweeper_high_score"
         private const val KEY_SOUND_ENABLED = "key_sound_enabled"

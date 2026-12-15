@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -41,10 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,11 +67,21 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.random.Random
 
+enum class HazardType { ASTEROID, SPIKY_MINE, PLASMA_STAR, CRYSTAL }
+
 data class Hazard(
     val lane: Int, // 0 = Left, 1 = Middle, 2 = Right
     val yNorm: Float = -0.1f,
     val isShieldPowerUp: Boolean = false,
+    val type: HazardType = HazardType.entries.random(),
     val color: Color = listOf(NeonRed, NeonOrange, NeonPink, NeonYellow).random()
+)
+
+data class Star(
+    var xNorm: Float,
+    var yNorm: Float,
+    val speed: Float,
+    val radius: Float
 )
 
 @Composable
@@ -81,7 +94,7 @@ fun SpaceDodgeGameScreen(
     var playerLane by remember { mutableIntStateOf(1) } // Target lane 0, 1, or 2
     var currentShipXNorm by remember { mutableFloatStateOf(0.5f) } // Smoothly animated X position
     var hazards by remember { mutableStateOf(listOf<Hazard>()) }
-    var shieldActiveTicks by remember { mutableIntStateOf(0) }
+    var shieldTimeLeftSec by remember { mutableFloatStateOf(0f) }
 
     var elapsedTimeSec by remember { mutableFloatStateOf(0f) }
     var currentSpeedMps by remember { mutableFloatStateOf(1.0f) } // Starting speed 1 m/s
@@ -89,6 +102,20 @@ fun SpaceDodgeGameScreen(
 
     var score by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf(GameStatus.READY) }
+
+    // Parallax background starfield
+    var stars by remember {
+        mutableStateOf(
+            List(30) {
+                Star(
+                    xNorm = Random.nextFloat(),
+                    yNorm = Random.nextFloat(),
+                    speed = 0.2f + Random.nextFloat() * 0.4f,
+                    radius = 1.0f + Random.nextFloat() * 2.0f
+                )
+            }
+        )
+    }
 
     BackHandler(enabled = true) {
         if (status == GameStatus.RUNNING) {
@@ -103,7 +130,7 @@ fun SpaceDodgeGameScreen(
         playerLane = 1
         currentShipXNorm = 0.5f
         hazards = emptyList()
-        shieldActiveTicks = 0
+        shieldTimeLeftSec = 0f
         elapsedTimeSec = 0f
         currentSpeedMps = 1.0f
         spawnTimerMs = 0f
@@ -125,7 +152,7 @@ fun SpaceDodgeGameScreen(
         }
     }
 
-    // VSYNC-Synchronized Physics Loop (Supports 60Hz, 90Hz, 120Hz displays with zero stutter)
+    // VSYNC-Synchronized Physics Loop
     LaunchedEffect(status) {
         var lastTime = 0L
         while (status == GameStatus.RUNNING) {
@@ -136,28 +163,37 @@ fun SpaceDodgeGameScreen(
                 val deltaSec = ((frameTime - lastTime) / 1000f).coerceIn(0.001f, 0.05f)
                 lastTime = frameTime
 
-                // Starting speed 1.0 m/s, increasing very slowly over time (+0.05 m/s per second)
+                // Speed progression over time (+0.05 m/s per second, capped at 18 m/s)
                 elapsedTimeSec += deltaSec
-                currentSpeedMps = (1.0f + elapsedTimeSec * 0.05f).coerceAtMost(20.0f)
+                currentSpeedMps = (1.0f + elapsedTimeSec * 0.05f).coerceAtMost(18.0f)
 
-                // Smooth spaceship glide
+                // Smooth spaceship glide animation
                 val targetXNorm = (playerLane * 0.333f) + 0.166f
-                currentShipXNorm += (targetXNorm - currentShipXNorm) * (1f - exp(-18f * deltaSec))
+                currentShipXNorm += (targetXNorm - currentShipXNorm) * (1f - exp(-20f * deltaSec))
 
-                if (shieldActiveTicks > 0) {
-                    shieldActiveTicks--
+                // Frame-rate independent shield duration
+                if (shieldTimeLeftSec > 0f) {
+                    shieldTimeLeftSec = (shieldTimeLeftSec - deltaSec).coerceAtLeast(0f)
                 }
 
-                // Falling speed normalized per second (starts at ~0.33f/sec when speed is 1 m/s)
-                val fallingSpeedPerSec = 0.25f + currentSpeedMps * 0.08f
-                val spawnIntervalMs = (800f - (currentSpeedMps * 20f)).coerceAtLeast(300f)
+                // Update starfield animation
+                stars.forEach { star ->
+                    star.yNorm = (star.yNorm + star.speed * (0.3f + currentSpeedMps * 0.1f) * deltaSec) % 1.0f
+                }
+
+                // Hazard falling speed & spawn interval
+                val fallingSpeedPerSec = 0.28f + currentSpeedMps * 0.07f
+                val spawnIntervalMs = (850f - (currentSpeedMps * 25f)).coerceAtLeast(320f)
 
                 spawnTimerMs += deltaSec * 1000f
                 if (spawnTimerMs >= spawnIntervalMs) {
                     spawnTimerMs = 0f
-                    val randomLane = Random.nextInt(3)
-                    val isShield = Random.nextFloat() < 0.15f
-                    hazards = hazards + Hazard(lane = randomLane, isShieldPowerUp = isShield)
+                    // Fair spawning check: ensure at least one lane is free at top
+                    val topHazardsLanes = hazards.filter { it.yNorm < 0.25f }.map { it.lane }.toSet()
+                    val availableLanes = (0..2).filter { it !in topHazardsLanes }
+                    val selectedLane = if (availableLanes.isNotEmpty()) availableLanes.random() else Random.nextInt(3)
+                    val isShield = Random.nextFloat() < 0.12f
+                    hazards = hazards + Hazard(lane = selectedLane, isShieldPowerUp = isShield)
                 }
 
                 val updatedHazards = mutableListOf<Hazard>()
@@ -167,14 +203,21 @@ fun SpaceDodgeGameScreen(
                     val nextY = h.yNorm + fallingSpeedPerSec * deltaSec
                     val hazardXNorm = (h.lane * 0.333f) + 0.166f
 
-                    // Collision check
-                    if (nextY >= 0.78f && nextY <= 0.90f && abs(hazardXNorm - currentShipXNorm) < 0.14f) {
+                    // Accurate Bounding Box Collision Check
+                    val verticalOverlap = nextY >= 0.78f && nextY <= 0.90f
+                    val horizontalOverlap = if (h.lane == playerLane) {
+                        abs(hazardXNorm - currentShipXNorm) < 0.12f
+                    } else {
+                        abs(hazardXNorm - currentShipXNorm) < 0.08f
+                    }
+
+                    if (verticalOverlap && horizontalOverlap) {
                         if (h.isShieldPowerUp) {
-                            shieldActiveTicks = 180
+                            shieldTimeLeftSec = 5.0f // 5 Seconds of invincibility
                             score += 30
                             soundManager?.playSound(SoundEffect.SHIELD)
                             onScoreUpdated(score)
-                        } else if (shieldActiveTicks <= 0) {
+                        } else if (shieldTimeLeftSec <= 0f) {
                             hitCollision = true
                         }
                     } else if (nextY < 1.1f) {
@@ -200,7 +243,7 @@ fun SpaceDodgeGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(16.dp),
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Toolbar
@@ -219,7 +262,7 @@ fun SpaceDodgeGameScreen(
 
             Text(
                 text = "SPACE DODGE",
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeonPurple
             )
@@ -239,11 +282,11 @@ fun SpaceDodgeGameScreen(
             }
         }
 
-        // Info Row: Score, Speed m/s & High Score
+        // Info Row: Score, Speed & High Score
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -256,39 +299,46 @@ fun SpaceDodgeGameScreen(
                 color = NeonOrange
             )
 
-            if (shieldActiveTicks > 0) {
+            if (shieldTimeLeftSec > 0f) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(imageVector = Icons.Default.Shield, contentDescription = "Shield", tint = NeonGreen, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(2.dp))
-                    Text(text = "SHIELD", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
+                    Text(
+                        text = "SHIELD %.1fs".format(shieldTimeLeftSec),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NeonGreen
+                    )
                 }
             }
 
             Text(text = "HIGH: $highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Full Screen Game Canvas with Swipe Left/Right Gesture Detection
+        // Full Screen Game Canvas with Immediate Drag & Tap Gestures
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .background(ArcadeCardBg, shape = RoundedCornerShape(16.dp))
                 .pointerInput(Unit) {
-                    var totalDragX = 0f
+                    var accumulatedDragX = 0f
                     detectDragGestures(
-                        onDragStart = { totalDragX = 0f },
-                        onDragEnd = {
-                            if (totalDragX < -25f) {
-                                shiftLeft()
-                            } else if (totalDragX > 25f) {
-                                shiftRight()
-                            }
-                        },
-                        onDragCancel = { totalDragX = 0f },
+                        onDragStart = { accumulatedDragX = 0f },
+                        onDragEnd = { accumulatedDragX = 0f },
+                        onDragCancel = { accumulatedDragX = 0f },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            totalDragX += dragAmount.x
+                            accumulatedDragX += dragAmount.x
+                            if (accumulatedDragX < -18f) {
+                                shiftLeft()
+                                accumulatedDragX = 0f
+                            } else if (accumulatedDragX > 18f) {
+                                shiftRight()
+                                accumulatedDragX = 0f
+                            }
                         }
                     )
                 }
@@ -306,16 +356,24 @@ fun SpaceDodgeGameScreen(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                 val w = size.width
                 val h = size.height
-
                 val laneWidth = w / 3f
+
+                // Draw Animated Space Starfield
+                for (s in stars) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = (0.3f + s.radius * 0.2f).coerceAtMost(0.9f)),
+                        radius = s.radius,
+                        center = Offset(s.xNorm * w, s.yNorm * h)
+                    )
+                }
 
                 // Draw Lane Dividers
                 for (i in 1..2) {
                     drawLine(
-                        color = Color.White.copy(alpha = 0.12f),
+                        color = NeonPurple.copy(alpha = 0.25f),
                         start = Offset(i * laneWidth, 0f),
                         end = Offset(i * laneWidth, h),
                         strokeWidth = 2f
@@ -330,71 +388,147 @@ fun SpaceDodgeGameScreen(
                     size = Size(laneWidth, h)
                 )
 
-                // Draw Falling Hazards & Power-ups
+                // Draw Unique Non-Ball Hazards & Shield Badge
                 for (hz in hazards) {
                     val hzX = hz.lane * laneWidth + laneWidth / 2f
                     val hzY = hz.yNorm * h
                     val hzRadius = laneWidth * 0.22f
 
                     if (hz.isShieldPowerUp) {
-                        drawCircle(
-                            color = NeonGreen,
-                            radius = hzRadius,
-                            center = Offset(hzX, hzY)
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = hzRadius * 0.5f,
-                            center = Offset(hzX, hzY)
-                        )
+                        // Shield Crest / Badge Shape
+                        val shieldBadge = Path().apply {
+                            moveTo(hzX, hzY - hzRadius * 1.1f)
+                            lineTo(hzX + hzRadius * 0.9f, hzY - hzRadius * 0.6f)
+                            lineTo(hzX + hzRadius * 0.7f, hzY + hzRadius * 0.6f)
+                            lineTo(hzX, hzY + hzRadius * 1.1f)
+                            lineTo(hzX - hzRadius * 0.7f, hzY + hzRadius * 0.6f)
+                            lineTo(hzX - hzRadius * 0.9f, hzY - hzRadius * 0.6f)
+                            close()
+                        }
+                        drawPath(shieldBadge, color = NeonGreen)
+                        drawPath(shieldBadge, color = Color.White, style = Stroke(width = 3f))
                     } else {
-                        drawCircle(
-                            color = hz.color,
-                            radius = hzRadius,
-                            center = Offset(hzX, hzY)
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = hzRadius * 0.4f,
-                            center = Offset(hzX, hzY)
-                        )
+                        when (hz.type) {
+                            HazardType.ASTEROID -> {
+                                // Jagged 7-point Rocky Polygon Asteroid
+                                val rockPath = Path().apply {
+                                    val points = 7
+                                    for (i in 0 until points) {
+                                        val angle = i * 2 * Math.PI / points
+                                        val rVar = hzRadius * (0.75f + (i % 3) * 0.12f)
+                                        val px = hzX + (rVar * Math.cos(angle)).toFloat()
+                                        val py = hzY + (rVar * Math.sin(angle)).toFloat()
+                                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                                    }
+                                    close()
+                                }
+                                drawPath(rockPath, color = hz.color)
+                                drawCircle(
+                                    color = Color.Black.copy(alpha = 0.35f),
+                                    radius = hzRadius * 0.28f,
+                                    center = Offset(hzX - hzRadius * 0.2f, hzY - hzRadius * 0.2f)
+                                )
+                            }
+
+                            HazardType.SPIKY_MINE -> {
+                                // 8-Spiked Naval/Space Mine
+                                val minePath = Path().apply {
+                                    val spikes = 8
+                                    for (i in 0 until spikes * 2) {
+                                        val angle = i * Math.PI / spikes
+                                        val r = if (i % 2 == 0) hzRadius * 1.22f else hzRadius * 0.58f
+                                        val px = hzX + (r * Math.cos(angle)).toFloat()
+                                        val py = hzY + (r * Math.sin(angle)).toFloat()
+                                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                                    }
+                                    close()
+                                }
+                                drawPath(minePath, color = NeonRed)
+                                drawCircle(color = Color.Black, radius = hzRadius * 0.45f, center = Offset(hzX, hzY))
+                                drawCircle(color = NeonYellow, radius = hzRadius * 0.22f, center = Offset(hzX, hzY))
+                            }
+
+                            HazardType.PLASMA_STAR -> {
+                                // 4-Point Energy Plasma Star
+                                val starPath = Path().apply {
+                                    moveTo(hzX, hzY - hzRadius * 1.25f)
+                                    lineTo(hzX + hzRadius * 0.35f, hzY - hzRadius * 0.35f)
+                                    lineTo(hzX + hzRadius * 1.25f, hzY)
+                                    lineTo(hzX + hzRadius * 0.35f, hzY + hzRadius * 0.35f)
+                                    lineTo(hzX, hzY + hzRadius * 1.25f)
+                                    lineTo(hzX - hzRadius * 0.35f, hzY + hzRadius * 0.35f)
+                                    lineTo(hzX - hzRadius * 1.25f, hzY)
+                                    lineTo(hzX - hzRadius * 0.35f, hzY - hzRadius * 0.35f)
+                                    close()
+                                }
+                                drawPath(starPath, color = NeonPink)
+                                drawCircle(color = Color.White, radius = hzRadius * 0.32f, center = Offset(hzX, hzY))
+                            }
+
+                            HazardType.CRYSTAL -> {
+                                // Vertical Diamond Crystal Prism
+                                val crystalPath = Path().apply {
+                                    moveTo(hzX, hzY - hzRadius * 1.25f)
+                                    lineTo(hzX + hzRadius * 0.72f, hzY)
+                                    lineTo(hzX, hzY + hzRadius * 1.25f)
+                                    lineTo(hzX - hzRadius * 0.72f, hzY)
+                                    close()
+                                }
+                                drawPath(crystalPath, color = NeonCyan)
+                                drawPath(crystalPath, color = Color.White, style = Stroke(width = 2f))
+                            }
+                        }
                     }
                 }
 
                 // Draw Smoothly Animated Spaceship at Bottom
                 val shipCenterX = currentShipXNorm * w
                 val shipCenterY = h * 0.85f
-                val shipW = laneWidth * 0.6f
-                val shipH = h * 0.08f
+                val shipW = laneWidth * 0.58f
+                val shipH = h * 0.075f
+
+                // Thruster particle flame animation
+                val flameRadius = shipW * (0.2f + Random.nextFloat() * 0.1f)
+                drawCircle(
+                    color = NeonOrange,
+                    radius = flameRadius,
+                    center = Offset(shipCenterX, shipCenterY + shipH * 0.65f)
+                )
+                drawCircle(
+                    color = NeonYellow,
+                    radius = flameRadius * 0.5f,
+                    center = Offset(shipCenterX, shipCenterY + shipH * 0.65f)
+                )
 
                 // Shield Aura if active
-                if (shieldActiveTicks > 0) {
+                if (shieldTimeLeftSec > 0f) {
                     drawCircle(
-                        color = NeonGreen.copy(alpha = 0.4f),
-                        radius = shipW * 0.8f,
+                        color = NeonGreen.copy(alpha = 0.45f),
+                        radius = shipW * 0.85f,
+                        center = Offset(shipCenterX, shipCenterY)
+                    )
+                    drawCircle(
+                        color = NeonGreen.copy(alpha = 0.2f),
+                        radius = shipW * 1.05f,
                         center = Offset(shipCenterX, shipCenterY)
                     )
                 }
 
-                // Thruster flame
-                drawCircle(
-                    color = NeonOrange,
-                    radius = shipW * 0.25f,
-                    center = Offset(shipCenterX, shipCenterY + shipH * 0.6f)
-                )
+                // Main Spaceship Body (Arrow Wings)
+                val shipPath = Path().apply {
+                    moveTo(shipCenterX, shipCenterY - shipH * 0.6f)
+                    lineTo(shipCenterX + shipW / 2f, shipCenterY + shipH / 2f)
+                    lineTo(shipCenterX, shipCenterY + shipH * 0.25f)
+                    lineTo(shipCenterX - shipW / 2f, shipCenterY + shipH / 2f)
+                    close()
+                }
+                drawPath(path = shipPath, color = NeonCyan)
 
-                // Main Spaceship Body
-                drawRoundRect(
-                    color = NeonCyan,
-                    topLeft = Offset(shipCenterX - shipW / 2f, shipCenterY - shipH / 2f),
-                    size = Size(shipW, shipH),
-                    cornerRadius = CornerRadius(12f, 12f)
-                )
-                // Cockpit
+                // Cockpit Glow
                 drawCircle(
                     color = NeonPink,
-                    radius = shipW * 0.2f,
-                    center = Offset(shipCenterX, shipCenterY - shipH * 0.2f)
+                    radius = shipW * 0.18f,
+                    center = Offset(shipCenterX, shipCenterY - shipH * 0.1f)
                 )
             }
 
@@ -423,13 +557,16 @@ fun SpaceDodgeGameScreen(
 
                         if (status == GameStatus.GAME_OVER) {
                             Text(text = "Final Score: $score", fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
+                            if (score > highScore && score > 0) {
+                                Text(text = "★ NEW HIGH SCORE! ★", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonYellow, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = "SWIPE LEFT / RIGHT OR TAP LANES TO DODGE!",
-                            fontSize = 12.sp,
+                            text = "SWIPE LEFT / RIGHT OR USE BUTTONS TO DODGE!",
+                            fontSize = 11.sp,
                             color = Color.LightGray
                         )
 
@@ -462,6 +599,43 @@ fun SpaceDodgeGameScreen(
                         }
                     }
                 }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // On-Screen Control Buttons (LEFT & RIGHT) for Maximum Playability
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = { shiftLeft() },
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(end = 6.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left", modifier = Modifier.size(24.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("LEFT", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+
+            Button(
+                onClick = { shiftRight() },
+                colors = ButtonDefaults.buttonColors(containerColor = ArcadeCardBg, contentColor = NeonCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .padding(start = 6.dp)
+            ) {
+                Text("RIGHT", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right", modifier = Modifier.size(24.dp))
             }
         }
     }

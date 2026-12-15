@@ -159,7 +159,7 @@ fun AboutScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Enjoy classic retro games including Snake, Tetrus, Breakout, Dino Run, Space Dodge, and Minesweeper in one arcade collection!",
+                    text = "Enjoy classic retro games including Snake, Tetrus, Breakout, Space Dodge, and Minesweeper in one arcade collection!",
                     fontSize = 13.sp,
                     color = Color.LightGray
                 )

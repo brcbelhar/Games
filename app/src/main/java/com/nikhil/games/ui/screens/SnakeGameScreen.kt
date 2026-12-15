@@ -378,6 +378,9 @@ fun SnakeGameScreen(
 
                         if (status == GameStatus.GAME_OVER) {
                             Text(text = "Final Score: $score", fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
+                            if (score > highScore && score > 0) {
+                                Text(text = "★ NEW HIGH SCORE! ★", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonYellow, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
