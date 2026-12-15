@@ -97,6 +97,29 @@ fun ArcadeAppContainer(
     val mainViewModel: MainViewModel = viewModel()
     val updateState by mainViewModel.updateState.collectAsState()
 
+    val currentVersionCode = remember(context) {
+        try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode
+            }
+        } catch (_: Exception) {
+            1
+        }
+    }
+
+    val currentVersionName = remember(context) {
+        try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            pInfo.versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
+        }
+    }
+
     var isSoundEnabled by remember { mutableStateOf(userPreferences.isSoundEnabled) }
     var userName by remember { mutableStateOf(userPreferences.userName) }
     var currentScreen by remember {
@@ -112,7 +135,7 @@ fun ArcadeAppContainer(
 
     // Automatic check for updates on startup
     LaunchedEffect(Unit) {
-        mainViewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = false)
+        mainViewModel.checkForUpdate(currentVersionCode = currentVersionCode, isManualCheck = false)
     }
 
     // System Back Button Handling
@@ -200,10 +223,10 @@ fun ArcadeAppContainer(
 
         AppScreen.ABOUT -> {
             AboutScreen(
-                currentVersionName = "1.0",
-                currentVersionCode = 1,
+                currentVersionName = currentVersionName,
+                currentVersionCode = currentVersionCode,
                 updateState = updateState,
-                onCheckForUpdates = { mainViewModel.checkForUpdate(currentVersionCode = 1, isManualCheck = true) },
+                onCheckForUpdates = { mainViewModel.checkForUpdate(currentVersionCode = currentVersionCode, isManualCheck = true) },
                 onStartDownload = { downloadUrl -> mainViewModel.startDownload(context, downloadUrl) },
                 onBackToHome = { currentScreen = AppScreen.HOME },
                 soundManager = soundManager

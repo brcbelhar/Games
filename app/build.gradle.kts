@@ -122,7 +122,7 @@ tasks.register("publishUpdate") {
         println(jsonContent)
 
         try {
-            ProcessBuilder("git", "add", "app/build.gradle.kts", "update/").directory(rootDir).start().waitFor()
+            ProcessBuilder("git", "add", ".").directory(rootDir).start().waitFor()
             val commitExit = ProcessBuilder("git", "commit", "-m", "Publish update v$name (Code $code)").directory(rootDir).start().waitFor()
             if (commitExit == 0) {
                 val pushExit = ProcessBuilder("git", "push", "origin", "main").directory(rootDir).start().waitFor()
