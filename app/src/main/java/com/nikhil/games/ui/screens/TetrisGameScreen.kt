@@ -64,7 +64,9 @@ import com.nikhil.games.ui.theme.NeonPink
 import com.nikhil.games.ui.theme.NeonPurple
 import com.nikhil.games.ui.theme.NeonRed
 import com.nikhil.games.ui.theme.NeonYellow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TETRIS_COLS = 20
 private const val TETRIS_ROWS = 40
@@ -183,7 +185,11 @@ fun TetrisGameScreen(
         if (clearedInTurn > 0) {
             linesCleared += clearedInTurn
             score += clearedInTurn * 100 + (clearedInTurn - 1) * 50
-            soundManager?.playSound(SoundEffect.LINE_CLEAR)
+            if (clearedInTurn >= 4) {
+                soundManager?.playSound(SoundEffect.TETRIS_CLEAR)
+            } else {
+                soundManager?.playSound(SoundEffect.LINE_CLEAR)
+            }
             onScoreUpdated(score)
         } else {
             soundManager?.playSound(SoundEffect.DROP)
@@ -218,9 +224,14 @@ fun TetrisGameScreen(
     fun rotate() {
         if (status == GameStatus.RUNNING) {
             val rotated = rotatePiece(currentShape.matrix)
-            if (canFit(rotated, currentX, currentY)) {
-                currentShape = currentShape.copy(matrix = rotated)
-                soundManager?.playSound(SoundEffect.ROTATE)
+            val kicks = listOf(0, -1, 1, -2, 2, -3, 3)
+            for (kickX in kicks) {
+                if (canFit(rotated, currentX + kickX, currentY)) {
+                    currentX += kickX
+                    currentShape = currentShape.copy(matrix = rotated)
+                    soundManager?.playSound(SoundEffect.ROTATE)
+                    break
+                }
             }
         }
     }
@@ -399,44 +410,48 @@ fun TetrisGameScreen(
                     .size(boardW, boardH)
                     .border(1.5.dp, NeonCyan.copy(alpha = 0.6f), RectangleShape)
                     .pointerInput(Unit) {
-                        var accumulatedDragX = 0f
-                        var accumulatedDragY = 0f
-                        detectDragGestures(
-                            onDragStart = {
-                                accumulatedDragX = 0f
-                                accumulatedDragY = 0f
-                            },
-                            onDragEnd = {
-                                accumulatedDragX = 0f
-                                accumulatedDragY = 0f
-                            },
-                            onDragCancel = {
-                                accumulatedDragX = 0f
-                                accumulatedDragY = 0f
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                accumulatedDragX += dragAmount.x
-                                accumulatedDragY += dragAmount.y
-
-                                if (accumulatedDragX < -20f) {
-                                    moveLeft()
-                                    accumulatedDragX = 0f
-                                } else if (accumulatedDragX > 20f) {
-                                    moveRight()
-                                    accumulatedDragX = 0f
-                                }
-
-                                if (accumulatedDragY > 24f) {
-                                    softDrop()
-                                    accumulatedDragY = 0f
+                        coroutineScope {
+                            launch {
+                                detectTapGestures {
+                                    rotate()
                                 }
                             }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            rotate()
+                            launch {
+                                var accumulatedDragX = 0f
+                                var accumulatedDragY = 0f
+                                detectDragGestures(
+                                    onDragStart = {
+                                        accumulatedDragX = 0f
+                                        accumulatedDragY = 0f
+                                    },
+                                    onDragEnd = {
+                                        accumulatedDragX = 0f
+                                        accumulatedDragY = 0f
+                                    },
+                                    onDragCancel = {
+                                        accumulatedDragX = 0f
+                                        accumulatedDragY = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        accumulatedDragX += dragAmount.x
+                                        accumulatedDragY += dragAmount.y
+
+                                        if (accumulatedDragX < -20f) {
+                                            moveLeft()
+                                            accumulatedDragX = 0f
+                                        } else if (accumulatedDragX > 20f) {
+                                            moveRight()
+                                            accumulatedDragX = 0f
+                                        }
+
+                                        if (accumulatedDragY > 24f) {
+                                            softDrop()
+                                            accumulatedDragY = 0f
+                                        }
+                                    }
+                                )
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center

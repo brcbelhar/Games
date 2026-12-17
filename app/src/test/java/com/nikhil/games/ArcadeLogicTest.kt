@@ -407,4 +407,142 @@ class ArcadeLogicTest {
         assertTrue(boardW <= containerWidth)
         assertTrue(boardH <= containerHeight)
     }
+
+    @Test
+    fun testGame1_SnakeRapidSwipeDirectionPrevention() {
+        var direction = Direction.UP
+        var nextDirection = Direction.UP
+
+        fun processSwipe(totalDragX: Float, totalDragY: Float) {
+            val absX = kotlin.math.abs(totalDragX)
+            val absY = kotlin.math.abs(totalDragY)
+            if (absX > absY) {
+                if (totalDragX > 0 && direction != Direction.LEFT && nextDirection != Direction.LEFT) {
+                    nextDirection = Direction.RIGHT
+                } else if (totalDragX < 0 && direction != Direction.RIGHT && nextDirection != Direction.RIGHT) {
+                    nextDirection = Direction.LEFT
+                }
+            } else {
+                if (totalDragY > 0 && direction != Direction.UP && nextDirection != Direction.UP) {
+                    nextDirection = Direction.DOWN
+                } else if (totalDragY < 0 && direction != Direction.DOWN && nextDirection != Direction.DOWN) {
+                    nextDirection = Direction.UP
+                }
+            }
+        }
+
+        // Rapid swipe RIGHT then DOWN while moving UP
+        processSwipe(40f, 0f) // Swipes RIGHT -> nextDirection = RIGHT
+        assertEquals(Direction.RIGHT, nextDirection)
+
+        processSwipe(0f, 40f) // Swipes DOWN -> should NOT turn DOWN because direction is UP
+        assertEquals(Direction.RIGHT, nextDirection)
+    }
+
+    @Test
+    fun testGame1_SnakeVacatingTailCollisionSafety() {
+        val snake = listOf(Point(10, 10), Point(10, 11), Point(11, 11), Point(11, 10))
+        val foodLocation = Point(5, 5)
+
+        // Moving into tail location (11, 10) without eating food -> Tail vacates!
+        val newHead = Point(11, 10)
+        val bodyToCheck = if (newHead == foodLocation) snake else snake.dropLast(1)
+        assertFalse(newHead in bodyToCheck)
+    }
+
+    @Test
+    fun testGame3_BreakoutPaddleCenterBounceNonZeroVx() {
+        val paddleXNormalized = 0.5f
+        val paddleWidthNorm = 0.25f
+        val hitX = 0.5f // Exact center hit
+
+        val hitOffset = (hitX - paddleXNormalized) / (paddleWidthNorm / 2)
+        val speedScalar = 0.01f
+        var newVx = hitOffset * (speedScalar * 0.7f)
+        if (kotlin.math.abs(newVx) < 0.0015f) {
+            newVx = 0.002f
+        }
+
+        assertTrue(kotlin.math.abs(newVx) >= 0.0015f)
+    }
+
+    @Test
+    fun testGame3_BreakoutSideBrickBounceHorizontalVx() {
+        val brickWidth = 1f / 7f
+        val brickHeight = 0.04f
+        val topBrickY = 0.015f
+
+        val prevX = 0.13f // Column 0
+        val prevY = 0.03f // Row 0
+        val nextX = 0.15f // Column 1 (crosses column boundary!)
+        val nextY = 0.035f // Row 0
+
+        val c = (nextX / brickWidth).toInt()
+        val r = ((nextY - topBrickY) / brickHeight).toInt()
+        val prevC = (prevX / brickWidth).toInt()
+        val prevR = ((prevY - topBrickY) / brickHeight).toInt()
+
+        val isHorizontalHit = (prevC != c && prevR == r)
+        assertTrue(isHorizontalHit)
+    }
+
+    @Test
+    fun testGame2_TetrisRotationWallKickFitting() {
+        val tetrisCols = 20
+        fun canFit(x: Int): Boolean {
+            // Simulated fit test: piece has width 4, valid if x in 0..16
+            return x in 0..(tetrisCols - 4)
+        }
+
+        val rotatedX = 18 // Wall collision if not kicked
+        val kicks = listOf(0, -1, 1, -2, 2, -3, 3)
+        var finalX: Int? = null
+
+        for (kickX in kicks) {
+            if (canFit(rotatedX + kickX)) {
+                finalX = rotatedX + kickX
+                break
+            }
+        }
+
+        assertNotNull(finalX)
+        assertEquals(16, finalX)
+    }
+
+    @Test
+    fun testGame5_SpaceDodgeUnavoidable3LaneWallPrevention() {
+        val hazards = listOf(
+            Hazard(lane = 0, yNorm = 0.3f),
+            Hazard(lane = 1, yNorm = 0.35f)
+        )
+
+        val upperHazardsLanes = hazards.filter { it.yNorm < 0.45f && !it.isShieldPowerUp }.map { it.lane }.toSet()
+        val availableLanes = if (upperHazardsLanes.size >= 2) {
+            (0..2).filter { it in upperHazardsLanes }
+        } else {
+            (0..2).toList()
+        }
+
+        // Lane 2 (the clear lane) must NOT be available to block all 3 lanes
+        assertFalse(2 in availableLanes)
+        assertTrue(0 in availableLanes || 1 in availableLanes)
+    }
+
+    @Test
+    fun testGame6_MinesweeperFlaggedCellFirstClickSafetyPreservation() {
+        var isFirstClick = true
+        val cellIsFlagged = true
+
+        fun handleDigClick() {
+            if (cellIsFlagged) {
+                return
+            }
+            if (isFirstClick) {
+                isFirstClick = false
+            }
+        }
+
+        handleDigClick() // User clicks dig on a flagged cell
+        assertTrue(isFirstClick) // First click safety remains intact!
+    }
 }

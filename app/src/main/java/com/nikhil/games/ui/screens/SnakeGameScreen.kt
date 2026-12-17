@@ -118,7 +118,8 @@ fun SnakeGameScreen(
             }
 
             // Collision check
-            if (newHead.x < 0 || newHead.x >= GRID_COLS || newHead.y < 0 || newHead.y >= gridRows || newHead in snake) {
+            val bodyToCheck = if (newHead == foodItem.location) snake else snake.dropLast(1)
+            if (newHead.x < 0 || newHead.x >= GRID_COLS || newHead.y < 0 || newHead.y >= gridRows || newHead in bodyToCheck) {
                 status = GameStatus.GAME_OVER
                 soundManager?.playSound(SoundEffect.GAME_OVER)
                 onScoreUpdated(score)
@@ -168,15 +169,15 @@ fun SnakeGameScreen(
 
                         if (absX >= swipeThreshold || absY >= swipeThreshold) {
                             if (absX > absY) {
-                                if (totalDragX > 0 && nextDirection != Direction.LEFT) {
+                                if (totalDragX > 0 && direction != Direction.LEFT && nextDirection != Direction.LEFT) {
                                     nextDirection = Direction.RIGHT
-                                } else if (totalDragX < 0 && nextDirection != Direction.RIGHT) {
+                                } else if (totalDragX < 0 && direction != Direction.RIGHT && nextDirection != Direction.RIGHT) {
                                     nextDirection = Direction.LEFT
                                 }
                             } else {
-                                if (totalDragY > 0 && nextDirection != Direction.UP) {
+                                if (totalDragY > 0 && direction != Direction.UP && nextDirection != Direction.UP) {
                                     nextDirection = Direction.DOWN
-                                } else if (totalDragY < 0 && nextDirection != Direction.DOWN) {
+                                } else if (totalDragY < 0 && direction != Direction.DOWN && nextDirection != Direction.DOWN) {
                                     nextDirection = Direction.UP
                                 }
                             }

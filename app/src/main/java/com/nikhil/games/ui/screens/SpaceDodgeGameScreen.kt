@@ -188,9 +188,13 @@ fun SpaceDodgeGameScreen(
                 spawnTimerMs += deltaSec * 1000f
                 if (spawnTimerMs >= spawnIntervalMs) {
                     spawnTimerMs = 0f
-                    // Fair spawning check: ensure at least one lane is free at top
-                    val topHazardsLanes = hazards.filter { it.yNorm < 0.25f }.map { it.lane }.toSet()
-                    val availableLanes = (0..2).filter { it !in topHazardsLanes }
+                    // Fair spawning check: guarantee at least one lane remains clear across top screen
+                    val upperHazardsLanes = hazards.filter { it.yNorm < 0.45f && !it.isShieldPowerUp }.map { it.lane }.toSet()
+                    val availableLanes = if (upperHazardsLanes.size >= 2) {
+                        (0..2).filter { it in upperHazardsLanes }
+                    } else {
+                        (0..2).toList()
+                    }
                     val selectedLane = if (availableLanes.isNotEmpty()) availableLanes.random() else Random.nextInt(3)
                     val isShield = Random.nextFloat() < 0.12f
                     hazards = hazards + Hazard(lane = selectedLane, isShieldPowerUp = isShield)

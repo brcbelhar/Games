@@ -18,6 +18,7 @@ enum class SoundEffect {
     ROTATE,
     DROP,
     LINE_CLEAR,
+    TETRIS_CLEAR,
     SHIELD,
     DIG,
     FLAG,
@@ -105,10 +106,11 @@ class SoundManager {
                 SoundEffect.MILESTONE -> generateDoubleBeep(1000f, 1400f, 40, 60, 15, sampleRate)
                 SoundEffect.BOUNCE -> generateSquareWave(280f, 30, sampleRate)
                 SoundEffect.BRICK_HIT -> generateSweep(550f, 280f, 35, sampleRate)
-                SoundEffect.MOVE -> generateTone(220f, 20, sampleRate)
-                SoundEffect.ROTATE -> generateSweep(440f, 560f, 25, sampleRate)
-                SoundEffect.DROP -> generateSweep(160f, 60f, 45, sampleRate)
-                SoundEffect.LINE_CLEAR -> generateSweep(400f, 1200f, 140, sampleRate)
+                SoundEffect.MOVE -> generateTone(580f, 12, sampleRate)
+                SoundEffect.ROTATE -> generateArpeggio(listOf(440f, 660f), 15, sampleRate)
+                SoundEffect.DROP -> generateSweep(320f, 90f, 25, sampleRate)
+                SoundEffect.LINE_CLEAR -> generateArpeggio(listOf(523.25f, 659.25f, 784.00f, 1046.50f), 35, sampleRate)
+                SoundEffect.TETRIS_CLEAR -> generateArpeggio(listOf(523.25f, 659.25f, 784.00f, 1046.50f, 1318.51f, 1567.98f), 45, sampleRate)
                 SoundEffect.SHIELD -> generateArpeggio(listOf(600f, 850f, 1100f), 45, sampleRate)
                 SoundEffect.DIG -> generateTone(480f, 15, sampleRate)
                 SoundEffect.FLAG -> generateTone(750f, 25, sampleRate)

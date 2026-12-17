@@ -126,6 +126,10 @@ fun MinesweeperGameScreen(
         activeHint = null
 
         var currentGrid = grid
+        if (currentGrid[r][c].isFlagged) {
+            return
+        }
+
         if (isFirstClick) {
             isFirstClick = false
             val existingFlags = currentGrid.flatten().filter { it.isFlagged }.map { Point(it.row, it.col) }.toSet()

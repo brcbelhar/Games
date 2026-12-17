@@ -202,7 +202,11 @@ fun BreakoutGameScreen(
                     ballVy = -kotlin.math.abs(ballVy)
                     val hitOffset = (nextX - paddleXNormalized) / (paddleWidthNorm / 2)
                     val speedScalar = kotlin.math.sqrt(ballVx * ballVx + ballVy * ballVy)
-                    ballVx = hitOffset * (speedScalar * 0.7f)
+                    var newVx = hitOffset * (speedScalar * 0.7f)
+                    if (kotlin.math.abs(newVx) < 0.0015f) {
+                        newVx = if (kotlin.random.Random.nextBoolean()) 0.002f else -0.002f
+                    }
+                    ballVx = newVx
                     soundManager?.playSound(SoundEffect.BOUNCE)
                 }
             }
@@ -246,7 +250,14 @@ fun BreakoutGameScreen(
                     updated[r][c] = target.copy(hitsLeft = newHits, isDestroyed = isDestroyed)
                     bricks = updated
 
-                    ballVy = -ballVy
+                    val prevC = (ballXNormalized / brickWidth).toInt().coerceIn(0, BRICK_COLS - 1)
+                    val prevR = ((ballYNormalized - topBrickY) / brickHeight).toInt().coerceIn(0, BRICK_ROWS - 1)
+                    if (prevC != c && prevR == r) {
+                        ballVx = -ballVx
+                    } else {
+                        ballVy = -ballVy
+                    }
+
                     soundManager?.playSound(SoundEffect.BRICK_HIT)
                     score += if (isDestroyed) target.maxHits * 20 else 10
                     onScoreUpdated(score)
