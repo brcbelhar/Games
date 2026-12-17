@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,12 +49,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.games.audio.SoundEffect
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.GameStateStore
+import com.nikhil.games.data.HazardStateData
+import com.nikhil.games.data.SpaceDodgeStateData
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.ArcadeDarkBg
 import com.nikhil.games.ui.theme.NeonCyan
@@ -89,19 +94,76 @@ fun SpaceDodgeGameScreen(
     highScore: Int,
     onScoreUpdated: (Int) -> Unit,
     onBackToHome: () -> Unit,
-    soundManager: SoundManager? = null
+    soundManager: SoundManager? = null,
+    gameStateStore: GameStateStore? = null
 ) {
-    var playerLane by remember { mutableIntStateOf(1) } // Target lane 0, 1, or 2
-    var currentShipXNorm by remember { mutableFloatStateOf(0.5f) } // Smoothly animated X position
-    var hazards by remember { mutableStateOf(listOf<Hazard>()) }
-    var shieldTimeLeftSec by remember { mutableFloatStateOf(0f) }
+    val savedState = remember { gameStateStore?.loadSpaceDodgeState() }
 
-    var elapsedTimeSec by remember { mutableFloatStateOf(0f) }
-    var currentSpeedMps by remember { mutableFloatStateOf(1.0f) } // Starting speed 1 m/s
+    var playerLane by remember { mutableIntStateOf(savedState?.playerLane ?: 1) }
+    var currentShipXNorm by remember { mutableFloatStateOf(savedState?.currentShipXNorm ?: 0.5f) }
+    var hazards by remember {
+        mutableStateOf<List<Hazard>>(
+            savedState?.hazards?.map { h ->
+                Hazard(
+                    lane = h.lane,
+                    yNorm = h.yNorm,
+                    isShieldPowerUp = h.isShieldPowerUp,
+                    type = try { HazardType.valueOf(h.type) } catch (_: Exception) { HazardType.ASTEROID },
+                    color = Color(h.colorArgb)
+                )
+            } ?: emptyList()
+        )
+    }
+    var shieldTimeLeftSec by remember { mutableFloatStateOf(savedState?.shieldTimeLeftSec ?: 0f) }
+
+    var elapsedTimeSec by remember { mutableFloatStateOf(savedState?.elapsedTimeSec ?: 0f) }
+    var currentSpeedMps by remember { mutableFloatStateOf(savedState?.currentSpeedMps ?: 1.0f) }
     var spawnTimerMs by remember { mutableFloatStateOf(0f) }
 
-    var score by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(GameStatus.READY) }
+    var score by remember { mutableIntStateOf(savedState?.score ?: 0) }
+    var status by remember {
+        mutableStateOf(
+            savedState?.status?.let {
+                try {
+                    val parsed = GameStatus.valueOf(it)
+                    if (parsed == GameStatus.RUNNING) GameStatus.PAUSED else parsed
+                } catch (_: Exception) { null }
+            } ?: GameStatus.READY
+        )
+    }
+
+    fun saveCurrentState() {
+        if (gameStateStore == null) return
+        val state = SpaceDodgeStateData(
+            playerLane = playerLane,
+            currentShipXNorm = currentShipXNorm,
+            hazards = hazards.map { h ->
+                HazardStateData(
+                    lane = h.lane,
+                    yNorm = h.yNorm,
+                    isShieldPowerUp = h.isShieldPowerUp,
+                    type = h.type.name,
+                    colorArgb = h.color.toArgb()
+                )
+            },
+            shieldTimeLeftSec = shieldTimeLeftSec,
+            elapsedTimeSec = elapsedTimeSec,
+            currentSpeedMps = currentSpeedMps,
+            score = score,
+            status = if (status == GameStatus.RUNNING) "PAUSED" else status.name
+        )
+        gameStateStore.saveSpaceDodgeState(state)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveCurrentState()
+        }
+    }
+
+    LaunchedEffect(playerLane, currentShipXNorm, hazards, shieldTimeLeftSec, elapsedTimeSec, currentSpeedMps, score, status) {
+        saveCurrentState()
+    }
 
     // Parallax background starfield
     var stars by remember {
@@ -247,7 +309,7 @@ fun SpaceDodgeGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Toolbar
@@ -256,14 +318,6 @@ fun SpaceDodgeGameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackToHome) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-
             Text(
                 text = "SPACE DODGE",
                 fontSize = 20.sp,
@@ -271,13 +325,16 @@ fun SpaceDodgeGameScreen(
                 color = NeonPurple
             )
 
-            IconButton(onClick = {
-                status = when (status) {
-                    GameStatus.RUNNING -> GameStatus.PAUSED
-                    GameStatus.PAUSED -> GameStatus.RUNNING
-                    else -> status
-                }
-            }) {
+            IconButton(
+                onClick = {
+                    status = when (status) {
+                        GameStatus.RUNNING -> GameStatus.PAUSED
+                        GameStatus.PAUSED -> GameStatus.RUNNING
+                        else -> status
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
                 Icon(
                     imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Pause",
@@ -286,40 +343,46 @@ fun SpaceDodgeGameScreen(
             }
         }
 
-        // Info Row: Score, Speed & High Score
+        // Info Row: SCORE, SPEED, SHIELD, HIGH (Value on top, label just below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 2.dp),
+                .padding(top = 0.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = "SCORE: $score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-
-            Text(
-                text = "SPEED: %.1f m/s".format(currentSpeedMps),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = NeonOrange
-            )
-
-            if (shieldTimeLeftSec > 0f) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Shield, contentDescription = "Shield", tint = NeonGreen, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text(
-                        text = "SHIELD %.1fs".format(shieldTimeLeftSec),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonGreen
-                    )
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                Text(text = "SCORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
             }
 
-            Text(text = "HIGH: $highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "%.1f m/s".format(currentSpeedMps),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonOrange
+                )
+                Text(text = "SPEED", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (shieldTimeLeftSec > 0f) "%.1fs".format(shieldTimeLeftSec) else "OFF",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (shieldTimeLeftSec > 0f) NeonGreen else Color.Gray
+                )
+                Text(text = "SHIELD", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                Text(text = "HIGH", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Full Screen Game Canvas with Immediate Drag & Tap Gestures
         Box(

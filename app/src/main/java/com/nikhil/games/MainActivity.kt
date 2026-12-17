@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.GameStateStore
 import com.nikhil.games.data.UserPreferences
 import com.nikhil.games.ui.screens.AboutScreen
 import com.nikhil.games.ui.screens.BreakoutGameScreen
@@ -30,6 +31,7 @@ import com.nikhil.games.ui.screens.MinesweeperGameScreen
 import com.nikhil.games.ui.screens.NameEntryScreen
 import com.nikhil.games.ui.screens.SnakeGameScreen
 import com.nikhil.games.ui.screens.SpaceDodgeGameScreen
+import com.nikhil.games.ui.screens.SudokuGameScreen
 import com.nikhil.games.ui.screens.TetrisGameScreen
 import com.nikhil.games.ui.screens.UpdateDialog
 import com.nikhil.games.ui.theme.ArcadeDarkBg
@@ -45,7 +47,8 @@ enum class AppScreen {
     TETRUS,
     BREAKOUT,
     SPACE_DODGE,
-    MINESWEEPER
+    MINESWEEPER,
+    SUDOKU
 }
 
 class MainActivity : ComponentActivity() {
@@ -94,6 +97,7 @@ fun ArcadeAppContainer(
     val context = LocalContext.current
     val mainViewModel: MainViewModel = viewModel()
     val updateState by mainViewModel.updateState.collectAsState()
+    val gameStateStore = remember(context) { GameStateStore(context) }
 
     val currentVersionCode = remember(context) {
         try {
@@ -120,8 +124,24 @@ fun ArcadeAppContainer(
 
     var isSoundEnabled by remember { mutableStateOf(userPreferences.isSoundEnabled) }
     var userName by remember { mutableStateOf(userPreferences.userName) }
-    var currentScreen by remember {
-        mutableStateOf(if (userName.isBlank()) AppScreen.NAME_ENTRY else AppScreen.HOME)
+
+    val initialScreen = remember {
+        if (userName.isBlank()) {
+            AppScreen.NAME_ENTRY
+        } else {
+            try {
+                AppScreen.valueOf(userPreferences.lastAppScreenName)
+            } catch (_: Exception) {
+                AppScreen.HOME
+            }
+        }
+    }
+    var currentScreen by remember { mutableStateOf(initialScreen) }
+
+    LaunchedEffect(currentScreen) {
+        if (currentScreen != AppScreen.NAME_ENTRY) {
+            userPreferences.lastAppScreenName = currentScreen.name
+        }
     }
 
     var snakeHighScore by remember { mutableIntStateOf(userPreferences.snakeHighScore) }
@@ -129,6 +149,7 @@ fun ArcadeAppContainer(
     var breakoutHighScore by remember { mutableIntStateOf(userPreferences.breakoutHighScore) }
     var spaceDodgeHighScore by remember { mutableIntStateOf(userPreferences.spaceDodgeHighScore) }
     var minesweeperHighScore by remember { mutableIntStateOf(userPreferences.minesweeperHighScore) }
+    var sudokuHighScore by remember { mutableIntStateOf(userPreferences.sudokuHighScore) }
 
     // Automatic check for updates on startup
     LaunchedEffect(Unit) {
@@ -138,7 +159,7 @@ fun ArcadeAppContainer(
     // System Back Button Handling
     BackHandler(enabled = true) {
         when (currentScreen) {
-            AppScreen.SNAKE, AppScreen.TETRUS, AppScreen.BREAKOUT, AppScreen.SPACE_DODGE, AppScreen.MINESWEEPER, AppScreen.ABOUT -> {
+            AppScreen.SNAKE, AppScreen.TETRUS, AppScreen.BREAKOUT, AppScreen.SPACE_DODGE, AppScreen.MINESWEEPER, AppScreen.SUDOKU, AppScreen.ABOUT -> {
                 currentScreen = AppScreen.HOME
             }
             AppScreen.NAME_ENTRY -> {
@@ -194,6 +215,7 @@ fun ArcadeAppContainer(
                 breakoutHighScore = breakoutHighScore,
                 spaceDodgeHighScore = spaceDodgeHighScore,
                 minesweeperHighScore = minesweeperHighScore,
+                sudokuHighScore = sudokuHighScore,
                 isSoundEnabled = isSoundEnabled,
                 onToggleSound = {
                     val newState = !isSoundEnabled
@@ -212,6 +234,7 @@ fun ArcadeAppContainer(
                 onStartBreakout = { currentScreen = AppScreen.BREAKOUT },
                 onStartSpaceDodge = { currentScreen = AppScreen.SPACE_DODGE },
                 onStartMinesweeper = { currentScreen = AppScreen.MINESWEEPER },
+                onStartSudoku = { currentScreen = AppScreen.SUDOKU },
                 soundManager = soundManager
             )
         }
@@ -238,7 +261,8 @@ fun ArcadeAppContainer(
                     }
                 },
                 onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
             )
         }
 
@@ -252,7 +276,8 @@ fun ArcadeAppContainer(
                     }
                 },
                 onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
             )
         }
 
@@ -266,10 +291,10 @@ fun ArcadeAppContainer(
                     }
                 },
                 onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
             )
         }
-
 
         AppScreen.SPACE_DODGE -> {
             SpaceDodgeGameScreen(
@@ -281,7 +306,8 @@ fun ArcadeAppContainer(
                     }
                 },
                 onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
             )
         }
 
@@ -295,7 +321,23 @@ fun ArcadeAppContainer(
                     }
                 },
                 onBackToHome = { currentScreen = AppScreen.HOME },
-                soundManager = soundManager
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
+            )
+        }
+
+        AppScreen.SUDOKU -> {
+            SudokuGameScreen(
+                highScore = sudokuHighScore,
+                onScoreUpdated = { newScore ->
+                    if (newScore > sudokuHighScore) {
+                        userPreferences.sudokuHighScore = newScore
+                        sudokuHighScore = newScore
+                    }
+                },
+                onBackToHome = { currentScreen = AppScreen.HOME },
+                soundManager = soundManager,
+                gameStateStore = gameStateStore
             )
         }
     }

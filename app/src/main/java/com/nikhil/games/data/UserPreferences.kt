@@ -56,10 +56,24 @@ class UserPreferences(context: Context) {
             }
         }
 
+    var sudokuHighScore: Int
+        get() = prefs.getInt(KEY_SUDOKU_HIGH_SCORE, 0)
+        set(value) {
+            if (value > sudokuHighScore) {
+                prefs.edit().putInt(KEY_SUDOKU_HIGH_SCORE, value).apply()
+            }
+        }
+
     var isSoundEnabled: Boolean
         get() = prefs.getBoolean(KEY_SOUND_ENABLED, true)
         set(value) {
             prefs.edit().putBoolean(KEY_SOUND_ENABLED, value).apply()
+        }
+
+    var lastAppScreenName: String
+        get() = prefs.getString(KEY_LAST_APP_SCREEN, "HOME") ?: "HOME"
+        set(value) {
+            prefs.edit().putString(KEY_LAST_APP_SCREEN, value).apply()
         }
 
     fun clearName() {
@@ -73,6 +87,8 @@ class UserPreferences(context: Context) {
         private const val KEY_BREAKOUT_HIGH_SCORE = "key_breakout_high_score"
         private const val KEY_SPACE_DODGE_HIGH_SCORE = "key_space_dodge_high_score"
         private const val KEY_MINESWEEPER_HIGH_SCORE = "key_minesweeper_high_score"
+        private const val KEY_SUDOKU_HIGH_SCORE = "key_sudoku_high_score"
         private const val KEY_SOUND_ENABLED = "key_sound_enabled"
+        private const val KEY_LAST_APP_SCREEN = "key_last_app_screen"
     }
 }

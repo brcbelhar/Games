@@ -37,14 +37,14 @@ class ArcadeLogicTest {
 
     @Test
     fun testGame1_SnakeGridBoundaries() {
-        val gridCols = 20
+        val gridCols = 25
         val gridRows = 28
         fun isOutOfBounds(p: Point): Boolean {
             return p.x < 0 || p.x >= gridCols || p.y < 0 || p.y >= gridRows
         }
 
         assertTrue(isOutOfBounds(Point(-1, 10)))
-        assertTrue(isOutOfBounds(Point(20, 10)))
+        assertTrue(isOutOfBounds(Point(25, 10)))
         assertTrue(isOutOfBounds(Point(10, -1)))
         assertTrue(isOutOfBounds(Point(10, 28)))
         assertFalse(isOutOfBounds(Point(10, 14)))
@@ -390,7 +390,7 @@ class ArcadeLogicTest {
     @Test
     fun testGame2_TetrisSquareCellDimensionsAndBoardScaling() {
         val tetrisRows = 40
-        val tetrisCols = 20
+        val tetrisCols = 25
         val containerWidth = 360f
         val containerHeight = 600f
 
@@ -488,13 +488,13 @@ class ArcadeLogicTest {
 
     @Test
     fun testGame2_TetrisRotationWallKickFitting() {
-        val tetrisCols = 20
+        val tetrisCols = 25
         fun canFit(x: Int): Boolean {
-            // Simulated fit test: piece has width 4, valid if x in 0..16
+            // Simulated fit test: piece has width 4, valid if x in 0..21
             return x in 0..(tetrisCols - 4)
         }
 
-        val rotatedX = 18 // Wall collision if not kicked
+        val rotatedX = 23 // Wall collision if not kicked
         val kicks = listOf(0, -1, 1, -2, 2, -3, 3)
         var finalX: Int? = null
 
@@ -506,7 +506,7 @@ class ArcadeLogicTest {
         }
 
         assertNotNull(finalX)
-        assertEquals(16, finalX)
+        assertEquals(21, finalX)
     }
 
     @Test
@@ -544,5 +544,42 @@ class ArcadeLogicTest {
 
         handleDigClick() // User clicks dig on a flagged cell
         assertTrue(isFirstClick) // First click safety remains intact!
+    }
+
+    @Test
+    fun testGame7_SudokuLevelProgressionFormula() {
+        val l1 = com.nikhil.games.ui.screens.getSudokuLevelConfig(1)
+        assertEquals(4, l1.size)
+        assertEquals(2, l1.subBoxSize)
+        assertEquals(1, l1.puzzleInStage)
+        assertEquals(2, l1.totalPuzzlesInStage)
+
+        val l2 = com.nikhil.games.ui.screens.getSudokuLevelConfig(2)
+        assertEquals(4, l2.size)
+        assertEquals(2, l2.puzzleInStage)
+        assertEquals(2, l2.totalPuzzlesInStage)
+
+        val l3 = com.nikhil.games.ui.screens.getSudokuLevelConfig(3)
+        assertEquals(9, l3.size)
+        assertEquals(3, l3.subBoxSize)
+        assertEquals(1, l3.puzzleInStage)
+        assertEquals(3, l3.totalPuzzlesInStage)
+
+        val l5 = com.nikhil.games.ui.screens.getSudokuLevelConfig(5)
+        assertEquals(9, l5.size)
+        assertEquals(3, l5.puzzleInStage)
+        assertEquals(3, l5.totalPuzzlesInStage)
+
+        val l6 = com.nikhil.games.ui.screens.getSudokuLevelConfig(6)
+        assertEquals(16, l6.size)
+        assertEquals(4, l6.subBoxSize)
+        assertEquals(1, l6.puzzleInStage)
+        assertEquals(4, l6.totalPuzzlesInStage)
+
+        val l10 = com.nikhil.games.ui.screens.getSudokuLevelConfig(10)
+        assertEquals(25, l10.size)
+        assertEquals(5, l10.subBoxSize)
+        assertEquals(1, l10.puzzleInStage)
+        assertEquals(5, l10.totalPuzzlesInStage)
     }
 }

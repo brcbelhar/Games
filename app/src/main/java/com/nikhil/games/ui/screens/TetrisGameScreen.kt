@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,12 +50,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.games.audio.SoundEffect
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.GameStateStore
+import com.nikhil.games.data.TetrisStateData
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.ArcadeDarkBg
 import com.nikhil.games.ui.theme.NeonCyan
@@ -68,8 +72,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val TETRIS_COLS = 20
-private const val TETRIS_ROWS = 40
+private const val TETRIS_COLS = 25
 
 data class Tetromino(
     val matrix: List<List<Int>>,
@@ -91,19 +94,81 @@ fun TetrisGameScreen(
     highScore: Int,
     onScoreUpdated: (Int) -> Unit,
     onBackToHome: () -> Unit,
-    soundManager: SoundManager? = null
+    soundManager: SoundManager? = null,
+    gameStateStore: GameStateStore? = null
 ) {
-    var grid by remember { mutableStateOf(Array(TETRIS_ROWS) { IntArray(TETRIS_COLS) { 0 } }) }
-    var gridColors by remember { mutableStateOf(Array(TETRIS_ROWS) { Array(TETRIS_COLS) { Color.Black } }) }
+    val savedState = remember { gameStateStore?.loadTetrisState() }
 
-    var currentShape by remember { mutableStateOf(SHAPES.random()) }
-    var nextShape by remember { mutableStateOf(SHAPES.random()) }
-    var currentX by remember { mutableIntStateOf(TETRIS_COLS / 2 - 1) }
-    var currentY by remember { mutableIntStateOf(0) }
+    var tetrisRows by remember { mutableIntStateOf(savedState?.tetrisRows ?: 40) }
+    var grid by remember {
+        mutableStateOf(
+            savedState?.grid?.map { it.toIntArray() }?.toTypedArray()
+                ?: Array(tetrisRows) { IntArray(TETRIS_COLS) { 0 } }
+        )
+    }
+    var gridColors by remember {
+        mutableStateOf(
+            savedState?.gridColorsArgb?.map { row -> row.map { Color(it) }.toTypedArray() }?.toTypedArray()
+                ?: Array(tetrisRows) { Array(TETRIS_COLS) { Color.Black } }
+        )
+    }
 
-    var linesCleared by remember { mutableIntStateOf(0) }
-    var score by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(GameStatus.READY) }
+    var currentShape by remember {
+        mutableStateOf(
+            savedState?.let { Tetromino(it.currentShapeMatrix, Color(it.currentShapeColorArgb)) }
+                ?: SHAPES.random()
+        )
+    }
+    var nextShape by remember {
+        mutableStateOf(
+            savedState?.let { Tetromino(it.nextShapeMatrix, Color(it.nextShapeColorArgb)) }
+                ?: SHAPES.random()
+        )
+    }
+    var currentX by remember { mutableIntStateOf(savedState?.currentX ?: (TETRIS_COLS / 2 - 1)) }
+    var currentY by remember { mutableIntStateOf(savedState?.currentY ?: 0) }
+
+    var linesCleared by remember { mutableIntStateOf(savedState?.linesCleared ?: 0) }
+    var score by remember { mutableIntStateOf(savedState?.score ?: 0) }
+    var status by remember {
+        mutableStateOf(
+            savedState?.status?.let {
+                try {
+                    val parsed = GameStatus.valueOf(it)
+                    if (parsed == GameStatus.RUNNING) GameStatus.PAUSED else parsed
+                } catch (_: Exception) { null }
+            } ?: GameStatus.READY
+        )
+    }
+
+    fun saveCurrentState() {
+        if (gameStateStore == null) return
+        val state = TetrisStateData(
+            tetrisRows = tetrisRows,
+            grid = grid.map { it.toList() },
+            gridColorsArgb = gridColors.map { row -> row.map { it.toArgb() } },
+            currentShapeMatrix = currentShape.matrix,
+            currentShapeColorArgb = currentShape.color.toArgb(),
+            nextShapeMatrix = nextShape.matrix,
+            nextShapeColorArgb = nextShape.color.toArgb(),
+            currentX = currentX,
+            currentY = currentY,
+            linesCleared = linesCleared,
+            score = score,
+            status = if (status == GameStatus.RUNNING) "PAUSED" else status.name
+        )
+        gameStateStore.saveTetrisState(state)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveCurrentState()
+        }
+    }
+
+    LaunchedEffect(grid, gridColors, currentShape, nextShape, currentX, currentY, linesCleared, score, status) {
+        saveCurrentState()
+    }
 
     BackHandler(enabled = true) {
         if (status == GameStatus.RUNNING) {
@@ -119,7 +184,7 @@ fun TetrisGameScreen(
                 if (piece[r][c] != 0) {
                     val boardR = posY + r
                     val boardC = posX + c
-                    if (boardC < 0 || boardC >= TETRIS_COLS || boardR >= TETRIS_ROWS) return false
+                    if (boardC < 0 || boardC >= TETRIS_COLS || boardR >= tetrisRows) return false
                     if (boardR >= 0 && grid[boardR][boardC] != 0) return false
                 }
             }
@@ -154,7 +219,7 @@ fun TetrisGameScreen(
                 if (currentShape.matrix[r][c] != 0) {
                     val boardR = currentY + r
                     val boardC = currentX + c
-                    if (boardR in 0 until TETRIS_ROWS && boardC in 0 until TETRIS_COLS) {
+                    if (boardR in 0 until tetrisRows && boardC in 0 until TETRIS_COLS) {
                         grid[boardR][boardC] = 1
                         gridColors[boardR][boardC] = currentShape.color
                     }
@@ -163,11 +228,11 @@ fun TetrisGameScreen(
         }
 
         var clearedInTurn = 0
-        val newGrid = Array(TETRIS_ROWS) { IntArray(TETRIS_COLS) }
-        val newGridColors = Array(TETRIS_ROWS) { Array(TETRIS_COLS) { Color.Black } }
-        var targetRow = TETRIS_ROWS - 1
+        val newGrid = Array(tetrisRows) { IntArray(TETRIS_COLS) }
+        val newGridColors = Array(tetrisRows) { Array(TETRIS_COLS) { Color.Black } }
+        var targetRow = tetrisRows - 1
 
-        for (r in TETRIS_ROWS - 1 downTo 0) {
+        for (r in tetrisRows - 1 downTo 0) {
             if (grid[r].all { it != 0 }) {
                 clearedInTurn++
             } else {
@@ -257,8 +322,8 @@ fun TetrisGameScreen(
 
     fun restartGame() {
         soundManager?.playSound(SoundEffect.CLICK)
-        grid = Array(TETRIS_ROWS) { IntArray(TETRIS_COLS) { 0 } }
-        gridColors = Array(TETRIS_ROWS) { Array(TETRIS_COLS) { Color.Black } }
+        grid = Array(tetrisRows) { IntArray(TETRIS_COLS) { 0 } }
+        gridColors = Array(tetrisRows) { Array(TETRIS_COLS) { Color.Black } }
         currentShape = SHAPES.random()
         nextShape = SHAPES.random()
         currentX = TETRIS_COLS / 2 - 1
@@ -281,7 +346,7 @@ fun TetrisGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Toolbar Header
@@ -290,14 +355,6 @@ fun TetrisGameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackToHome) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-
             Text(
                 text = "TETRIS",
                 fontSize = 20.sp,
@@ -305,13 +362,16 @@ fun TetrisGameScreen(
                 color = NeonCyan
             )
 
-            IconButton(onClick = {
-                status = when (status) {
-                    GameStatus.RUNNING -> GameStatus.PAUSED
-                    GameStatus.PAUSED -> GameStatus.RUNNING
-                    else -> status
-                }
-            }) {
+            IconButton(
+                onClick = {
+                    status = when (status) {
+                        GameStatus.RUNNING -> GameStatus.PAUSED
+                        GameStatus.PAUSED -> GameStatus.RUNNING
+                        else -> status
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
                 Icon(
                     imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Pause",
@@ -320,73 +380,64 @@ fun TetrisGameScreen(
             }
         }
 
-        // Info Header Bar (SCORE, LINES, HIGH, NEXT PREVIEW)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = ArcadeCardBg),
-            shape = RoundedCornerShape(12.dp),
+        // Info Header Bar (SCORE, LINES, HIGH, NEXT PREVIEW - Value on top, label just below)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(top = 0.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "SCORE", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                    Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "LINES", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                    Text(text = "$linesCleared", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "HIGH", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                    Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                Text(text = "SCORE", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$linesCleared", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
+                Text(text = "LINES", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                Text(text = "HIGH", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+            }
 
-                // Dedicated NEXT Piece Preview
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "NEXT", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(width = 44.dp, height = 34.dp)
-                            .background(Color(0xFF1E1E2C), shape = RoundedCornerShape(6.dp))
-                            .border(1.dp, NeonCyan.copy(alpha = 0.4f), shape = RoundedCornerShape(6.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-                            val pRows = nextShape.matrix.size
-                            val pCols = nextShape.matrix[0].size
-                            val cellSize = (size.height / pRows).coerceAtMost(size.width / pCols)
-                            val startX = (size.width - pCols * cellSize) / 2f
-                            val startY = (size.height - pRows * cellSize) / 2f
+            // Dedicated NEXT Piece Preview
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 24.dp)
+                        .background(Color(0xFF1E1E2C), shape = RoundedCornerShape(4.dp))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.4f), shape = RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(2.dp)) {
+                        val pRows = nextShape.matrix.size
+                        val pCols = nextShape.matrix[0].size
+                        val cellSize = (size.height / pRows).coerceAtMost(size.width / pCols)
+                        val startX = (size.width - pCols * cellSize) / 2f
+                        val startY = (size.height - pRows * cellSize) / 2f
 
-                            for (r in 0 until pRows) {
-                                for (c in 0 until pCols) {
-                                    if (nextShape.matrix[r][c] != 0) {
-                                        drawRoundRect(
-                                            color = nextShape.color,
-                                            topLeft = Offset(startX + c * cellSize, startY + r * cellSize),
-                                            size = Size(cellSize - 1.5f, cellSize - 1.5f),
-                                            cornerRadius = CornerRadius(3f, 3f)
-                                        )
-                                    }
+                        for (r in 0 until pRows) {
+                            for (c in 0 until pCols) {
+                                if (nextShape.matrix[r][c] != 0) {
+                                    drawRoundRect(
+                                        color = nextShape.color,
+                                        topLeft = Offset(startX + c * cellSize, startY + r * cellSize),
+                                        size = Size(cellSize - 1f, cellSize - 1f),
+                                        cornerRadius = CornerRadius(2f, 2f)
+                                    )
                                 }
                             }
                         }
                     }
                 }
+                Text(text = "NEXT", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // Dynamic Board Container (Calculates exact 10x20 cell size using BoxWithConstraints)
+        // Dynamic Board Container (Fills 100% of play space card height)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -397,13 +448,16 @@ fun TetrisGameScreen(
         ) {
             val maxW = this.maxWidth
             val maxH = this.maxHeight
-            @Suppress("UNUSED_VARIABLE")
-            val c = this.constraints
             val cellW = maxW / TETRIS_COLS
-            val cellH = maxH / TETRIS_ROWS
-            val cellSize = minOf(cellW, cellH)
-            val boardW = cellSize * TETRIS_COLS
-            val boardH = cellSize * TETRIS_ROWS
+            val calculatedRows = (maxH / cellW).toInt().coerceAtLeast(30)
+            if (calculatedRows != tetrisRows) {
+                tetrisRows = calculatedRows
+                grid = Array(calculatedRows) { IntArray(TETRIS_COLS) }
+                gridColors = Array(calculatedRows) { Array(TETRIS_COLS) { Color.Black } }
+            }
+            val cellSize = cellW
+            val boardW = maxW
+            val boardH = cellSize * tetrisRows
 
             Box(
                 modifier = Modifier
@@ -461,7 +515,7 @@ fun TetrisGameScreen(
                     val ch = cellSize.toPx()
 
                     // Grid background lines & locked blocks
-                    for (r in 0 until TETRIS_ROWS) {
+                    for (r in 0 until tetrisRows) {
                         for (c in 0 until TETRIS_COLS) {
                             drawRect(
                                 color = Color.White.copy(alpha = 0.04f),
@@ -601,7 +655,7 @@ fun TetrisGameScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Arcade Touch Controls Bar
         Row(
@@ -615,7 +669,7 @@ fun TetrisGameScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(42.dp)
                     .padding(end = 2.dp)
             ) {
                 Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left", modifier = Modifier.size(20.dp))
@@ -627,7 +681,7 @@ fun TetrisGameScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(42.dp)
                     .padding(horizontal = 2.dp)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = "Rotate", modifier = Modifier.size(20.dp))
@@ -639,7 +693,7 @@ fun TetrisGameScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(42.dp)
                     .padding(horizontal = 2.dp)
             ) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down", modifier = Modifier.size(20.dp))
@@ -651,7 +705,7 @@ fun TetrisGameScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(42.dp)
                     .padding(horizontal = 2.dp)
             ) {
                 Icon(Icons.Default.ArrowDownward, contentDescription = "Hard Drop", modifier = Modifier.size(20.dp))
@@ -663,7 +717,7 @@ fun TetrisGameScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(42.dp)
                     .padding(start = 2.dp)
             ) {
                 Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right", modifier = Modifier.size(20.dp))

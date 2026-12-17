@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.games.audio.SoundEffect
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.GameStateStore
+import com.nikhil.games.data.PointData
+import com.nikhil.games.data.SnakeStateData
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.ArcadeDarkBg
 import com.nikhil.games.ui.theme.NeonCyan
@@ -60,7 +65,7 @@ import com.nikhil.games.ui.theme.NeonYellow
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
-private const val GRID_COLS = 20
+private const val GRID_COLS = 25
 
 enum class Direction { UP, DOWN, LEFT, RIGHT }
 enum class GameStatus { READY, RUNNING, PAUSED, GAME_OVER }
@@ -73,17 +78,73 @@ fun SnakeGameScreen(
     highScore: Int,
     onScoreUpdated: (Int) -> Unit,
     onBackToHome: () -> Unit,
-    soundManager: SoundManager? = null
+    soundManager: SoundManager? = null,
+    gameStateStore: GameStateStore? = null
 ) {
-    var gridRows by remember { mutableIntStateOf(28) }
-    var snake by remember { mutableStateOf(listOf(Point(10, 14), Point(10, 15), Point(10, 16))) }
-    var direction by remember { mutableStateOf(Direction.UP) }
-    var nextDirection by remember { mutableStateOf(Direction.UP) }
-    var foodItem by remember { mutableStateOf(generateFoodItem(snake, GRID_COLS, gridRows)) }
+    val savedState = remember { gameStateStore?.loadSnakeState() }
 
-    var gameSpeedMs by remember { mutableLongStateOf(140L) }
-    var score by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(GameStatus.READY) }
+    var gridRows by remember { mutableIntStateOf(savedState?.gridRows ?: 28) }
+    var snake by remember {
+        mutableStateOf(
+            savedState?.snake?.map { Point(it.x, it.y) }
+                ?: listOf(Point(10, 14), Point(10, 15), Point(10, 16))
+        )
+    }
+    var direction by remember {
+        mutableStateOf(
+            savedState?.direction?.let { try { Direction.valueOf(it) } catch (_: Exception) { null } } ?: Direction.UP
+        )
+    }
+    var nextDirection by remember {
+        mutableStateOf(
+            savedState?.nextDirection?.let { try { Direction.valueOf(it) } catch (_: Exception) { null } } ?: Direction.UP
+        )
+    }
+    var foodItem by remember {
+        mutableStateOf(
+            savedState?.let { FoodItem(Point(it.foodLocation.x, it.foodLocation.y), it.isBonusFood) }
+                ?: generateFoodItem(snake, GRID_COLS, gridRows)
+        )
+    }
+
+    var gameSpeedMs by remember { mutableLongStateOf(savedState?.gameSpeedMs ?: 140L) }
+    var score by remember { mutableIntStateOf(savedState?.score ?: 0) }
+    var status by remember {
+        mutableStateOf(
+            savedState?.status?.let {
+                try {
+                    val parsed = GameStatus.valueOf(it)
+                    if (parsed == GameStatus.RUNNING) GameStatus.PAUSED else parsed
+                } catch (_: Exception) { null }
+            } ?: GameStatus.READY
+        )
+    }
+
+    fun saveCurrentState() {
+        if (gameStateStore == null) return
+        val state = SnakeStateData(
+            gridRows = gridRows,
+            snake = snake.map { PointData(it.x, it.y) },
+            direction = direction.name,
+            nextDirection = nextDirection.name,
+            foodLocation = PointData(foodItem.location.x, foodItem.location.y),
+            isBonusFood = foodItem.isBonusFood,
+            gameSpeedMs = gameSpeedMs,
+            score = score,
+            status = if (status == GameStatus.RUNNING) "PAUSED" else status.name
+        )
+        gameStateStore.saveSnakeState(state)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveCurrentState()
+        }
+    }
+
+    LaunchedEffect(snake, direction, nextDirection, foodItem, gameSpeedMs, score, status) {
+        saveCurrentState()
+    }
 
     BackHandler(enabled = true) {
         if (status == GameStatus.RUNNING) {
@@ -148,7 +209,7 @@ fun SnakeGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(16.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp)
             .pointerInput(Unit) {
                 var totalDragX = 0f
                 var totalDragY = 0f
@@ -195,14 +256,6 @@ fun SnakeGameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackToHome) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-
             Text(
                 text = "EAT IT, SNAKE!",
                 fontSize = 20.sp,
@@ -211,10 +264,13 @@ fun SnakeGameScreen(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = {
-                    soundManager?.playSound(SoundEffect.CLICK)
-                    gameSpeedMs = if (gameSpeedMs == 140L) 90L else 140L
-                }) {
+                IconButton(
+                    onClick = {
+                        soundManager?.playSound(SoundEffect.CLICK)
+                        gameSpeedMs = if (gameSpeedMs == 140L) 90L else 140L
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = "Speed Toggle",
@@ -222,14 +278,17 @@ fun SnakeGameScreen(
                     )
                 }
 
-                IconButton(onClick = {
-                    soundManager?.playSound(SoundEffect.CLICK)
-                    status = when (status) {
-                        GameStatus.RUNNING -> GameStatus.PAUSED
-                        GameStatus.PAUSED -> GameStatus.RUNNING
-                        else -> status
-                    }
-                }) {
+                IconButton(
+                    onClick = {
+                        soundManager?.playSound(SoundEffect.CLICK)
+                        status = when (status) {
+                            GameStatus.RUNNING -> GameStatus.PAUSED
+                            GameStatus.PAUSED -> GameStatus.RUNNING
+                            else -> status
+                        }
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
                     Icon(
                         imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
                         contentDescription = "Pause",
@@ -239,19 +298,31 @@ fun SnakeGameScreen(
             }
         }
 
-        // Score row
+        // Info Row: SCORE, SPEED, HIGH (Value on top, label just below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(top = 0.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Text(text = "SCORE: $score", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-            Text(text = if (gameSpeedMs == 90L) "TURBO" else "NORMAL", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonOrange)
-            Text(text = "HIGH: $highScore", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                Text(text = "SCORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = if (gameSpeedMs == 90L) "TURBO" else "NORMAL", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonOrange)
+                Text(text = "SPEED", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                Text(text = "HIGH", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Colorful Canvas Grid
         Box(

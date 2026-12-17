@@ -61,6 +61,7 @@ fun HomeScreen(
     breakoutHighScore: Int,
     spaceDodgeHighScore: Int,
     minesweeperHighScore: Int,
+    sudokuHighScore: Int = 0,
     isSoundEnabled: Boolean = true,
     onToggleSound: () -> Unit = {},
     onChangeNameClicked: () -> Unit,
@@ -70,6 +71,7 @@ fun HomeScreen(
     onStartBreakout: () -> Unit,
     onStartSpaceDodge: () -> Unit,
     onStartMinesweeper: () -> Unit,
+    onStartSudoku: () -> Unit = {},
     soundManager: SoundManager? = null
 ) {
     val scrollState = rememberScrollState()
@@ -202,6 +204,7 @@ fun HomeScreen(
                     HighScoreItem(title = "Breakout", score = breakoutHighScore, color = NeonOrange)
                     HighScoreItem(title = "Dodge", score = spaceDodgeHighScore, color = NeonPurple)
                     HighScoreItem(title = "Mines", score = minesweeperHighScore, color = NeonPink)
+                    HighScoreItem(title = "Sudoku", score = sudokuHighScore, color = NeonYellow)
                 }
             }
         }
@@ -249,7 +252,6 @@ fun HomeScreen(
             onClick = { launchGame(onStartBreakout) }
         )
 
-
         Spacer(modifier = Modifier.height(16.dp))
 
         // Game 5: Space Dodge
@@ -270,6 +272,17 @@ fun HomeScreen(
             accentColor = NeonPink,
             icon = Icons.Default.Warning,
             onClick = { launchGame(onStartMinesweeper) }
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Game 7: Sudoku
+        GameCard(
+            title = "Sudoku",
+            subtitle = "Solve grids with level progression: 4x4, 9x9, 16x16, 25x25 and beyond!",
+            accentColor = NeonYellow,
+            icon = Icons.Default.GridOn,
+            onClick = { launchGame(onStartSudoku) }
         )
 
         Spacer(modifier = Modifier.height(24.dp))

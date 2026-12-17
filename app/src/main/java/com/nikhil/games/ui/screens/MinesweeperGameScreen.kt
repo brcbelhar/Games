@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +45,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.games.audio.SoundEffect
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.GameStateStore
+import com.nikhil.games.data.MineCellStateData
+import com.nikhil.games.data.MineHintStateData
+import com.nikhil.games.data.MinesweeperStateData
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.ArcadeDarkBg
 import com.nikhil.games.ui.theme.NeonCyan
@@ -57,11 +65,8 @@ import com.nikhil.games.ui.theme.NeonPink
 import com.nikhil.games.ui.theme.NeonPurple
 import com.nikhil.games.ui.theme.NeonRed
 import com.nikhil.games.ui.theme.NeonYellow
+import kotlinx.coroutines.delay
 import kotlin.random.Random
-
-private const val MINE_ROWS = 16
-private const val MINE_COLS = 8
-private const val TOTAL_MINES = 20
 
 data class MineCell(
     val row: Int,
@@ -84,20 +89,122 @@ data class MineHint(
     val explanation: String
 )
 
+data class LevelConfig(val rows: Int, val cols: Int, val mines: Int)
+
+fun getLevelConfig(level: Int): LevelConfig {
+    return when (level) {
+        1 -> LevelConfig(rows = 8, cols = 4, mines = 5)
+        2 -> LevelConfig(rows = 16, cols = 8, mines = 20)
+        else -> LevelConfig(rows = 24, cols = 12, mines = 45)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MinesweeperGameScreen(
     highScore: Int,
     onScoreUpdated: (Int) -> Unit,
     onBackToHome: () -> Unit,
-    soundManager: SoundManager? = null
+    soundManager: SoundManager? = null,
+    gameStateStore: GameStateStore? = null
 ) {
-    var isFirstClick by remember { mutableStateOf(true) }
-    var grid by remember { mutableStateOf(generateMineGrid()) }
-    var interactionMode by remember { mutableStateOf(MineInteractionMode.DIG) }
-    var score by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(GameStatus.READY) }
-    var activeHint by remember { mutableStateOf<MineHint?>(null) }
+    val savedState = remember { gameStateStore?.loadMinesweeperState() }
+
+    var level by remember { mutableIntStateOf(savedState?.level ?: 1) }
+    var levelConfig by remember(level) { mutableStateOf(getLevelConfig(level)) }
+
+    var isFirstClick by remember { mutableStateOf(savedState?.isFirstClick ?: true) }
+    var grid by remember {
+        mutableStateOf(
+            savedState?.grid?.map { row ->
+                row.map { cell ->
+                    MineCell(
+                        row = cell.row,
+                        col = cell.col,
+                        isMine = cell.isMine,
+                        adjacentMines = cell.adjacentMines,
+                        isRevealed = cell.isRevealed,
+                        isFlagged = cell.isFlagged,
+                        isExplodedMine = cell.isExplodedMine
+                    )
+                }
+            } ?: generateMineGrid(levelConfig.rows, levelConfig.cols, levelConfig.mines)
+        )
+    }
+    var interactionMode by remember {
+        mutableStateOf(
+            savedState?.interactionMode?.let { try { MineInteractionMode.valueOf(it) } catch (_: Exception) { null } }
+                ?: MineInteractionMode.DIG
+        )
+    }
+
+    var hintsLeft by remember { mutableIntStateOf(savedState?.hintsLeft ?: 4) }
+    var scansLeft by remember { mutableIntStateOf(savedState?.scansLeft ?: 4) }
+    var isScanningCompletedBlocks by remember { mutableStateOf(false) }
+
+    var score by remember { mutableIntStateOf(savedState?.score ?: 0) }
+    var status by remember {
+        mutableStateOf(
+            savedState?.status?.let {
+                try {
+                    val parsed = GameStatus.valueOf(it)
+                    if (parsed == GameStatus.RUNNING) GameStatus.PAUSED else parsed
+                } catch (_: Exception) { null }
+            } ?: GameStatus.READY
+        )
+    }
+    var activeHint by remember {
+        mutableStateOf<MineHint?>(
+            savedState?.activeHint?.let { h ->
+                MineHint(
+                    row = h.row,
+                    col = h.col,
+                    type = try { HintType.valueOf(h.type) } catch (_: Exception) { HintType.SAFE_DIG },
+                    explanation = h.explanation
+                )
+            }
+        )
+    }
+
+    fun saveCurrentState() {
+        if (gameStateStore == null) return
+        val state = MinesweeperStateData(
+            level = level,
+            isFirstClick = isFirstClick,
+            grid = grid.map { row ->
+                row.map { cell ->
+                    MineCellStateData(
+                        row = cell.row,
+                        col = cell.col,
+                        isMine = cell.isMine,
+                        adjacentMines = cell.adjacentMines,
+                        isRevealed = cell.isRevealed,
+                        isFlagged = cell.isFlagged,
+                        isExplodedMine = cell.isExplodedMine
+                    )
+                }
+            },
+            interactionMode = interactionMode.name,
+            hintsLeft = hintsLeft,
+            scansLeft = scansLeft,
+            score = score,
+            status = if (status == GameStatus.RUNNING) "PAUSED" else status.name,
+            activeHint = activeHint?.let {
+                MineHintStateData(row = it.row, col = it.col, type = it.type.name, explanation = it.explanation)
+            }
+        )
+        gameStateStore.saveMinesweeperState(state)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveCurrentState()
+        }
+    }
+
+    LaunchedEffect(level, isFirstClick, grid, interactionMode, hintsLeft, scansLeft, score, status, activeHint) {
+        saveCurrentState()
+    }
 
     BackHandler(enabled = true) {
         if (status == GameStatus.RUNNING) {
@@ -107,16 +214,30 @@ fun MinesweeperGameScreen(
         }
     }
 
+    LaunchedEffect(isScanningCompletedBlocks) {
+        if (isScanningCompletedBlocks) {
+            delay(1800L)
+            isScanningCompletedBlocks = false
+        }
+    }
+
     fun restartGame() {
         soundManager?.playSound(SoundEffect.CLICK)
+        level = 1
+        levelConfig = getLevelConfig(1)
         isFirstClick = true
-        grid = generateMineGrid()
+        grid = generateMineGrid(levelConfig.rows, levelConfig.cols, levelConfig.mines)
+        hintsLeft = 4
+        scansLeft = 4
+        isScanningCompletedBlocks = false
         score = 0
         activeHint = null
         status = GameStatus.RUNNING
     }
 
     fun revealCell(r: Int, c: Int) {
+        if (isScanningCompletedBlocks) return
+
         if (status != GameStatus.RUNNING) {
             if (status == GameStatus.READY) {
                 status = GameStatus.RUNNING
@@ -133,7 +254,7 @@ fun MinesweeperGameScreen(
         if (isFirstClick) {
             isFirstClick = false
             val existingFlags = currentGrid.flatten().filter { it.isFlagged }.map { Point(it.row, it.col) }.toSet()
-            currentGrid = generateMineGrid(firstClickRow = r, firstClickCol = c, existingFlags = existingFlags)
+            currentGrid = generateMineGrid(levelConfig.rows, levelConfig.cols, levelConfig.mines, firstClickRow = r, firstClickCol = c, existingFlags = existingFlags)
         }
 
         val cell = currentGrid[r][c]
@@ -161,7 +282,7 @@ fun MinesweeperGameScreen(
 
         // Flood fill reveal empty cells
         fun floodFill(row: Int, col: Int) {
-            if (row !in 0 until MINE_ROWS || col !in 0 until MINE_COLS) return
+            if (row !in 0 until levelConfig.rows || col !in 0 until levelConfig.cols) return
             val target = newGrid[row][col]
             if (target.isRevealed || target.isFlagged || target.isMine) return
 
@@ -191,10 +312,24 @@ fun MinesweeperGameScreen(
                     if (item.isMine) item.isFlagged = true
                 }
             }
-            score += 500 // Victory Bonus
+            score += 500 * level
             soundManager?.playSound(SoundEffect.VICTORY)
             onScoreUpdated(score)
-            status = GameStatus.GAME_OVER
+
+            if (level < 3) {
+                level += 1
+                levelConfig = getLevelConfig(level)
+                isFirstClick = true
+                grid = generateMineGrid(levelConfig.rows, levelConfig.cols, levelConfig.mines)
+                hintsLeft = 4
+                scansLeft = 4
+                isScanningCompletedBlocks = false
+                activeHint = null
+            } else {
+                grid = newGrid
+                status = GameStatus.GAME_OVER
+            }
+            return
         }
 
         grid = newGrid
@@ -202,6 +337,7 @@ fun MinesweeperGameScreen(
     }
 
     fun chordCell(r: Int, c: Int) {
+        if (isScanningCompletedBlocks) return
         if (status != GameStatus.RUNNING) return
         activeHint = null
         val cell = grid[r][c]
@@ -212,7 +348,7 @@ fun MinesweeperGameScreen(
             for (dc in -1..1) {
                 val nr = r + dr
                 val nc = c + dc
-                if (nr in 0 until MINE_ROWS && nc in 0 until MINE_COLS) {
+                if (nr in 0 until levelConfig.rows && nc in 0 until levelConfig.cols) {
                     if (grid[nr][nc].isFlagged) flaggedNeighbors++
                 }
             }
@@ -223,7 +359,7 @@ fun MinesweeperGameScreen(
             val newGrid = grid.map { row -> row.map { it.copy() }.toMutableList() }.toMutableList()
 
             fun floodFill(row: Int, col: Int) {
-                if (row !in 0 until MINE_ROWS || col !in 0 until MINE_COLS) return
+                if (row !in 0 until levelConfig.rows || col !in 0 until levelConfig.cols) return
                 val target = newGrid[row][col]
                 if (target.isRevealed || target.isFlagged) return
 
@@ -251,7 +387,7 @@ fun MinesweeperGameScreen(
                 for (dc in -1..1) {
                     val nr = r + dr
                     val nc = c + dc
-                    if (nr in 0 until MINE_ROWS && nc in 0 until MINE_COLS) {
+                    if (nr in 0 until levelConfig.rows && nc in 0 until levelConfig.cols) {
                         if (!newGrid[nr][nc].isRevealed && !newGrid[nr][nc].isFlagged) {
                             floodFill(nr, nc)
                         }
@@ -279,10 +415,24 @@ fun MinesweeperGameScreen(
                         if (item.isMine) item.isFlagged = true
                     }
                 }
-                score += 500
+                score += 500 * level
                 soundManager?.playSound(SoundEffect.VICTORY)
                 onScoreUpdated(score)
-                status = GameStatus.GAME_OVER
+
+                if (level < 3) {
+                    level += 1
+                    levelConfig = getLevelConfig(level)
+                    isFirstClick = true
+                    grid = generateMineGrid(levelConfig.rows, levelConfig.cols, levelConfig.mines)
+                    hintsLeft = 4
+                    scansLeft = 4
+                    isScanningCompletedBlocks = false
+                    activeHint = null
+                } else {
+                    grid = newGrid
+                    status = GameStatus.GAME_OVER
+                }
+                return
             }
 
             grid = newGrid
@@ -292,6 +442,7 @@ fun MinesweeperGameScreen(
     }
 
     fun toggleFlag(r: Int, c: Int) {
+        if (isScanningCompletedBlocks) return
         if (status != GameStatus.RUNNING && status != GameStatus.READY) return
         if (status == GameStatus.READY) status = GameStatus.RUNNING
         activeHint = null
@@ -309,13 +460,17 @@ fun MinesweeperGameScreen(
     }
 
     fun handleCellClick(r: Int, c: Int) {
+        if (isScanningCompletedBlocks) return
         val cell = grid[r][c]
         if (activeHint != null && activeHint?.row == r && activeHint?.col == c) {
             val hint = activeHint!!
-            if (hint.type == HintType.FLAG_MINE) {
-                toggleFlag(r, c)
-            } else {
-                revealCell(r, c)
+            if (hintsLeft > 0) {
+                hintsLeft--
+                if (hint.type == HintType.FLAG_MINE) {
+                    toggleFlag(r, c)
+                } else {
+                    revealCell(r, c)
+                }
             }
             return
         }
@@ -330,6 +485,7 @@ fun MinesweeperGameScreen(
     }
 
     fun triggerSmartHint() {
+        if (isScanningCompletedBlocks || hintsLeft <= 0) return
         if (status == GameStatus.READY) {
             status = GameStatus.RUNNING
         }
@@ -337,6 +493,7 @@ fun MinesweeperGameScreen(
 
         val currentHint = activeHint
         if (currentHint != null) {
+            hintsLeft--
             if (currentHint.type == HintType.FLAG_MINE) {
                 toggleFlag(currentHint.row, currentHint.col)
             } else {
@@ -344,19 +501,32 @@ fun MinesweeperGameScreen(
             }
         } else {
             val newHint = findSmartHint(grid)
-            activeHint = newHint
-            soundManager?.playSound(SoundEffect.CLICK)
+            if (newHint != null) {
+                hintsLeft--
+                activeHint = newHint
+                soundManager?.playSound(SoundEffect.CLICK)
+            }
         }
     }
 
+    fun triggerCompletedBlocksScan() {
+        if (isScanningCompletedBlocks || scansLeft <= 0) return
+        if (status == GameStatus.READY) status = GameStatus.RUNNING
+        if (status != GameStatus.RUNNING) return
+
+        scansLeft--
+        isScanningCompletedBlocks = true
+        soundManager?.playSound(SoundEffect.CLICK)
+    }
+
     val flaggedCount = grid.flatten().count { it.isFlagged }
-    val remainingMines = (TOTAL_MINES - flaggedCount).coerceAtLeast(0)
+    val remainingMines = (levelConfig.mines - flaggedCount).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Toolbar
@@ -365,28 +535,23 @@ fun MinesweeperGameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackToHome) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-
             Text(
-                text = "MINESWEEPER (16x8)",
+                text = "MINESWEEPER",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeonPink
             )
 
-            IconButton(onClick = {
-                status = when (status) {
-                    GameStatus.RUNNING -> GameStatus.PAUSED
-                    GameStatus.PAUSED -> GameStatus.RUNNING
-                    else -> status
-                }
-            }) {
+            IconButton(
+                onClick = {
+                    status = when (status) {
+                        GameStatus.RUNNING -> GameStatus.PAUSED
+                        GameStatus.PAUSED -> GameStatus.RUNNING
+                        else -> status
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
                 Icon(
                     imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Pause",
@@ -395,22 +560,33 @@ fun MinesweeperGameScreen(
             }
         }
 
-        // Info Row: Score, Mines Left & High Score
+        // Info Row: SCORE, MINES, HIGH (Value on top, label just below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 2.dp),
+                .padding(top = 0.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Text(text = "SCORE: $score", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-            Text(text = "MINES: $remainingMines", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonRed)
-            Text(text = "HIGH: $highScore", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                Text(text = "SCORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$remainingMines", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonRed)
+                Text(text = "MINES", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                Text(text = "HIGH", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // 16x8 Grid Board Canvas
+        // Dynamic Level Grid Board Canvas
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -421,11 +597,11 @@ fun MinesweeperGameScreen(
         ) {
             val maxW = maxWidth
             val maxH = maxHeight
-            val cellW = maxW / MINE_COLS
-            val cellH = maxH / MINE_ROWS
+            val cellW = maxW / levelConfig.cols
+            val cellH = maxH / levelConfig.rows
             val cellSize = minOf(cellW, cellH)
-            val boardW = cellSize * MINE_COLS
-            val boardH = cellSize * MINE_ROWS
+            val boardW = cellSize * levelConfig.cols
+            val boardH = cellSize * levelConfig.rows
             val fontSizeCell = (cellSize.value * 0.45f).coerceIn(10f, 16f).sp
 
             Box(
@@ -438,18 +614,36 @@ fun MinesweeperGameScreen(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    for (r in 0 until MINE_ROWS) {
+                    for (r in 0 until levelConfig.rows) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(cellSize),
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            for (c in 0 until MINE_COLS) {
+                            for (c in 0 until levelConfig.cols) {
                                 val cell = grid[r][c]
                                 val isHinted = activeHint != null && activeHint?.row == r && activeHint?.col == c
 
+                                var isReadyToChord = false
+                                if (cell.isRevealed && cell.adjacentMines > 0) {
+                                    var flaggedNeighbors = 0
+                                    for (dr in -1..1) {
+                                        for (dc in -1..1) {
+                                            val nr = r + dr
+                                            val nc = c + dc
+                                            if (nr in 0 until levelConfig.rows && nc in 0 until levelConfig.cols && grid[nr][nc].isFlagged) {
+                                                flaggedNeighbors++
+                                            }
+                                        }
+                                    }
+                                    isReadyToChord = (flaggedNeighbors == cell.adjacentMines)
+                                }
+
+                                val isCompletedBlockHighlight = isScanningCompletedBlocks && isReadyToChord
+
                                 val cellBg = when {
+                                    isCompletedBlockHighlight -> NeonGreen.copy(alpha = 0.45f)
                                     isHinted && activeHint?.type == HintType.FLAG_MINE -> Color(0xFF661122)
                                     isHinted && activeHint?.type == HintType.SAFE_DIG -> Color(0xFF116633)
                                     isHinted && activeHint?.type == HintType.GUESS_SAFE -> Color(0xFF665511)
@@ -468,35 +662,20 @@ fun MinesweeperGameScreen(
                                     else -> NeonPurple
                                 }
 
-                                var isReadyToChord = false
-                                if (cell.isRevealed && cell.adjacentMines > 0) {
-                                    var flaggedNeighbors = 0
-                                    for (dr in -1..1) {
-                                        for (dc in -1..1) {
-                                            val nr = r + dr
-                                            val nc = c + dc
-                                            if (nr in 0 until MINE_ROWS && nc in 0 until MINE_COLS && grid[nr][nc].isFlagged) {
-                                                flaggedNeighbors++
-                                            }
-                                        }
-                                    }
-                                    isReadyToChord = (flaggedNeighbors == cell.adjacentMines)
-                                }
-
                                 val modifierBase = Modifier
                                     .size(cellSize)
                                     .background(cellBg)
                                     .border(0.5.dp, Color(0xFF202034), RectangleShape)
 
-                                val modifierStyled = if (isHinted) {
+                                val modifierStyled = if (isCompletedBlockHighlight) {
+                                    modifierBase.border(2.dp, NeonGreen, RectangleShape)
+                                } else if (isHinted) {
                                     val borderColor = when (activeHint?.type) {
                                         HintType.FLAG_MINE -> NeonRed
                                         HintType.SAFE_DIG -> NeonGreen
                                         else -> NeonYellow
                                     }
                                     modifierBase.border(2.dp, borderColor, RectangleShape)
-                                } else if (isReadyToChord) {
-                                    modifierBase.border(1.dp, NeonGreen.copy(alpha = 0.7f), RectangleShape)
                                 } else {
                                     modifierBase
                                 }
@@ -527,23 +706,12 @@ fun MinesweeperGameScreen(
                                         }
 
                                         cell.isRevealed && cell.adjacentMines > 0 -> {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = "${cell.adjacentMines}",
-                                                    fontSize = fontSizeCell,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = numColor
-                                                )
-                                                if (isReadyToChord) {
-                                                    Text(
-                                                        text = "✓",
-                                                        fontSize = (fontSizeCell.value * 0.7f).sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = NeonGreen,
-                                                        modifier = Modifier.padding(start = 1.dp)
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = "${cell.adjacentMines}",
+                                                fontSize = fontSizeCell,
+                                                fontWeight = FontWeight.Bold,
+                                                color = numColor
+                                            )
                                         }
 
                                         !cell.isRevealed && cell.isFlagged && status == GameStatus.GAME_OVER && !cell.isMine -> {
@@ -572,7 +740,7 @@ fun MinesweeperGameScreen(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val isWin = grid.flatten().count { !it.isMine && !it.isRevealed } == 0 && grid.flatten().any { it.isRevealed }
+                        val isWin = grid.flatten().count { !it.isMine && !it.isRevealed } == 0 && grid.flatten().any { it.isRevealed } && level == 3
                         Text(
                             text = when {
                                 status == GameStatus.READY -> "MINESWEEPER"
@@ -668,7 +836,8 @@ fun MinesweeperGameScreen(
                         onClick = { triggerSmartHint() },
                         colors = ButtonDefaults.buttonColors(containerColor = bannerBorder, contentColor = Color.Black),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.height(28.dp),
+                        enabled = hintsLeft > 0 && !isScanningCompletedBlocks
                     ) {
                         Text("APPLY ⚡", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
@@ -676,7 +845,7 @@ fun MinesweeperGameScreen(
             }
         }
 
-        // Interaction Mode Toggle (DIG, HINT, FLAG)
+        // Interaction Mode Toggle Bar (DIG, HINT, SCAN, FLAG)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -689,25 +858,49 @@ fun MinesweeperGameScreen(
                     contentColor = if (interactionMode == MineInteractionMode.DIG) Color.Black else Color.White
                 ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(44.dp).padding(end = 4.dp)
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(42.dp).padding(end = 2.dp),
+                enabled = !isScanningCompletedBlocks
             ) {
-                Icon(Icons.Default.Build, contentDescription = "Dig", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("DIG", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Icon(Icons.Default.Build, contentDescription = "Dig", modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("DIG", fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
 
             Button(
                 onClick = { triggerSmartHint() },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (activeHint != null) NeonYellow else ArcadeCardBg,
-                    contentColor = if (activeHint != null) Color.Black else NeonYellow
+                    contentColor = if (activeHint != null) Color.Black else NeonYellow,
+                    disabledContainerColor = ArcadeCardBg.copy(alpha = 0.5f),
+                    disabledContentColor = Color.Gray
                 ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(44.dp).padding(horizontal = 2.dp)
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(42.dp).padding(horizontal = 2.dp),
+                enabled = hintsLeft > 0 && !isScanningCompletedBlocks
             ) {
-                Icon(Icons.Default.Lightbulb, contentDescription = "Hint", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("HINT", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Icon(Icons.Default.Lightbulb, contentDescription = "Hint", modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("HINT ($hintsLeft)", fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+
+            Button(
+                onClick = { triggerCompletedBlocksScan() },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isScanningCompletedBlocks) NeonGreen else ArcadeCardBg,
+                    contentColor = if (isScanningCompletedBlocks) Color.Black else NeonGreen,
+                    disabledContainerColor = ArcadeCardBg.copy(alpha = 0.5f),
+                    disabledContentColor = Color.Gray
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(42.dp).padding(horizontal = 2.dp),
+                enabled = scansLeft > 0 && !isScanningCompletedBlocks
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = "Scan", modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("SCAN ($scansLeft)", fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
 
             Button(
@@ -717,11 +910,13 @@ fun MinesweeperGameScreen(
                     contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(44.dp).padding(start = 4.dp)
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(42.dp).padding(start = 2.dp),
+                enabled = !isScanningCompletedBlocks
             ) {
-                Icon(Icons.Default.Flag, contentDescription = "Flag", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("FLAG", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Icon(Icons.Default.Flag, contentDescription = "Flag", modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("FLAG", fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -856,7 +1051,7 @@ fun findSmartHint(grid: List<List<MineCell>>): MineHint? {
         if (revealedNeighbors.isEmpty()) {
             val totalFlagged = grid.flatten().count { it.isFlagged }
             val totalUnrevealed = unrevealedCandidates.size
-            val remainingMines = (TOTAL_MINES - totalFlagged).coerceAtLeast(1)
+            val remainingMines = (grid.flatten().count { it.isMine } - totalFlagged).coerceAtLeast(1)
             val risk = remainingMines.toDouble() / totalUnrevealed.coerceAtLeast(1)
             if (risk < minRisk) {
                 minRisk = risk
@@ -897,20 +1092,23 @@ fun findSmartHint(grid: List<List<MineCell>>): MineHint? {
 }
 
 private fun generateMineGrid(
+    rows: Int = 4,
+    cols: Int = 8,
+    totalMines: Int = 5,
     firstClickRow: Int? = null,
     firstClickCol: Int? = null,
     existingFlags: Set<Point> = emptySet()
 ): List<List<MineCell>> {
-    val cells = MutableList(MINE_ROWS) { r ->
-        MutableList(MINE_COLS) { c ->
+    val cells = MutableList(rows) { r ->
+        MutableList(cols) { c ->
             MineCell(row = r, col = c, isFlagged = Point(r, c) in existingFlags)
         }
     }
 
     var minesPlaced = 0
-    while (minesPlaced < TOTAL_MINES) {
-        val r = Random.nextInt(MINE_ROWS)
-        val c = Random.nextInt(MINE_COLS)
+    while (minesPlaced < totalMines) {
+        val r = Random.nextInt(rows)
+        val c = Random.nextInt(cols)
 
         val isForbidden = if (firstClickRow != null && firstClickCol != null) {
             kotlin.math.abs(r - firstClickRow) <= 1 && kotlin.math.abs(c - firstClickCol) <= 1
@@ -922,15 +1120,15 @@ private fun generateMineGrid(
         }
     }
 
-    for (r in 0 until MINE_ROWS) {
-        for (c in 0 until MINE_COLS) {
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
             if (!cells[r][c].isMine) {
                 var count = 0
                 for (dr in -1..1) {
                     for (dc in -1..1) {
                         val nr = r + dr
                         val nc = c + dc
-                        if (nr in 0 until MINE_ROWS && nc in 0 until MINE_COLS && cells[nr][nc].isMine) {
+                        if (nr in 0 until rows && nc in 0 until cols && cells[nr][nc].isMine) {
                             count++
                         }
                     }

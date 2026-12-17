@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,12 +50,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.games.audio.SoundEffect
 import com.nikhil.games.audio.SoundManager
+import com.nikhil.games.data.BreakoutStateData
+import com.nikhil.games.data.BrickStateData
+import com.nikhil.games.data.GameStateStore
+import com.nikhil.games.data.PowerUpStateData
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.ArcadeDarkBg
 import com.nikhil.games.ui.theme.NeonCyan
@@ -105,29 +111,106 @@ fun BreakoutGameScreen(
     highScore: Int,
     onScoreUpdated: (Int) -> Unit,
     onBackToHome: () -> Unit,
-    soundManager: SoundManager? = null
+    soundManager: SoundManager? = null,
+    gameStateStore: GameStateStore? = null
 ) {
     val rowColors = listOf(NeonRed, NeonOrange, NeonYellow, NeonGreen, NeonCyan)
 
-    var level by remember { mutableIntStateOf(1) }
-    var bricks by remember { mutableStateOf(generateBricksForLevel(1, rowColors)) }
+    val savedState = remember { gameStateStore?.loadBreakoutState() }
 
-    var paddleWidthNorm by remember { mutableFloatStateOf(0.25f) }
-    var paddleXNormalized by remember { mutableFloatStateOf(0.5f) }
-    var ballXNormalized by remember { mutableFloatStateOf(0.5f) }
-    var ballYNormalized by remember { mutableFloatStateOf(0.86f) }
+    var level by remember { mutableIntStateOf(savedState?.level ?: 1) }
+    var bricks by remember {
+        mutableStateOf(
+            savedState?.bricks?.map { row ->
+                row.map { b ->
+                    Brick(
+                        row = b.row,
+                        col = b.col,
+                        hitsLeft = b.hitsLeft,
+                        maxHits = b.maxHits,
+                        isDestroyed = b.isDestroyed,
+                        color = Color(b.colorArgb)
+                    )
+                }
+            } ?: generateBricksForLevel(level, rowColors)
+        )
+    }
+
+    var paddleWidthNorm by remember { mutableFloatStateOf(savedState?.paddleWidthNorm ?: 0.25f) }
+    var paddleXNormalized by remember { mutableFloatStateOf(savedState?.paddleXNormalized ?: 0.5f) }
+    var ballXNormalized by remember { mutableFloatStateOf(savedState?.ballXNormalized ?: 0.5f) }
+    var ballYNormalized by remember { mutableFloatStateOf(savedState?.ballYNormalized ?: 0.86f) }
 
     val baseSpeedY = 0.0095f * (1f + (level - 1) * 0.04f).coerceAtMost(1.8f)
     val baseSpeedX = 0.007f * (1f + (level - 1) * 0.04f).coerceAtMost(1.8f)
 
-    var ballVx by remember { mutableFloatStateOf(baseSpeedX) }
-    var ballVy by remember { mutableFloatStateOf(-baseSpeedY) }
+    var ballVx by remember { mutableFloatStateOf(savedState?.ballVx ?: baseSpeedX) }
+    var ballVy by remember { mutableFloatStateOf(savedState?.ballVy ?: -baseSpeedY) }
 
-    var powerUps by remember { mutableStateOf(listOf<PowerUp>()) }
+    var powerUps by remember {
+        mutableStateOf<List<PowerUp>>(
+            savedState?.powerUps?.map { p ->
+                PowerUp(
+                    xNorm = p.xNorm,
+                    yNorm = p.yNorm,
+                    type = try { PowerUpType.valueOf(p.type) } catch (_: Exception) { PowerUpType.WIDE_PADDLE }
+                )
+            } ?: emptyList()
+        )
+    }
 
-    var lives by remember { mutableIntStateOf(3) }
-    var score by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(GameStatus.READY) }
+    var lives by remember { mutableIntStateOf(savedState?.lives ?: 3) }
+    var score by remember { mutableIntStateOf(savedState?.score ?: 0) }
+    var status by remember {
+        mutableStateOf(
+            savedState?.status?.let {
+                try {
+                    val parsed = GameStatus.valueOf(it)
+                    if (parsed == GameStatus.RUNNING) GameStatus.PAUSED else parsed
+                } catch (_: Exception) { null }
+            } ?: GameStatus.READY
+        )
+    }
+
+    fun saveCurrentState() {
+        if (gameStateStore == null) return
+        val state = BreakoutStateData(
+            level = level,
+            bricks = bricks.map { row ->
+                row.map { b ->
+                    BrickStateData(
+                        row = b.row,
+                        col = b.col,
+                        hitsLeft = b.hitsLeft,
+                        maxHits = b.maxHits,
+                        isDestroyed = b.isDestroyed,
+                        colorArgb = b.color.toArgb()
+                    )
+                }
+            },
+            paddleWidthNorm = paddleWidthNorm,
+            paddleXNormalized = paddleXNormalized,
+            ballXNormalized = ballXNormalized,
+            ballYNormalized = ballYNormalized,
+            ballVx = ballVx,
+            ballVy = ballVy,
+            powerUps = powerUps.map { PowerUpStateData(it.xNorm, it.yNorm, it.type.name) },
+            lives = lives,
+            score = score,
+            status = if (status == GameStatus.RUNNING) "PAUSED" else status.name
+        )
+        gameStateStore.saveBreakoutState(state)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveCurrentState()
+        }
+    }
+
+    LaunchedEffect(level, bricks, paddleWidthNorm, paddleXNormalized, ballXNormalized, ballYNormalized, ballVx, ballVy, powerUps, lives, score, status) {
+        saveCurrentState()
+    }
 
     BackHandler(enabled = true) {
         if (status == GameStatus.RUNNING) {
@@ -304,7 +387,7 @@ fun BreakoutGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ArcadeDarkBg)
-            .padding(16.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Toolbar
@@ -313,14 +396,6 @@ fun BreakoutGameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackToHome) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-
             Text(
                 text = "BREAK THE BRICK",
                 fontSize = 20.sp,
@@ -328,13 +403,16 @@ fun BreakoutGameScreen(
                 color = NeonOrange
             )
 
-            IconButton(onClick = {
-                status = when (status) {
-                    GameStatus.RUNNING -> GameStatus.PAUSED
-                    GameStatus.PAUSED -> GameStatus.RUNNING
-                    else -> status
-                }
-            }) {
+            IconButton(
+                onClick = {
+                    status = when (status) {
+                        GameStatus.RUNNING -> GameStatus.PAUSED
+                        GameStatus.PAUSED -> GameStatus.RUNNING
+                        else -> status
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
                 Icon(
                     imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Pause",
@@ -343,34 +421,45 @@ fun BreakoutGameScreen(
             }
         }
 
-        // Info Row: Score, Level & Lives
+        // Info Row: SCORE, LEVEL, LIVES, HIGH (Value on top, label just below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(top = 0.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = "SCORE: $score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
-
-            Text(text = "LEVEL $level", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonOrange)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "LIVES: ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
-                repeat(lives) {
-                    Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = "Heart",
-                        tint = NeonRed,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$score", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                Text(text = "SCORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
             }
 
-            Text(text = "HIGH: $highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$level", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonOrange)
+                Text(text = "LEVEL", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(lives) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Heart",
+                            tint = NeonRed,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                Text(text = "LIVES", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "$highScore", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonYellow)
+                Text(text = "HIGH", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Play Field Canvas
         Box(
