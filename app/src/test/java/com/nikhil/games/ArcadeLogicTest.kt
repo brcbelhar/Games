@@ -36,18 +36,35 @@ class ArcadeLogicTest {
     }
 
     @Test
-    fun testGame1_SnakeGridBoundaries() {
+    fun testGame1_SnakeGridBoundariesAndWallWrapping() {
         val gridCols = 25
         val gridRows = 28
-        fun isOutOfBounds(p: Point): Boolean {
-            return p.x < 0 || p.x >= gridCols || p.y < 0 || p.y >= gridRows
+        fun wrapPoint(x: Int, y: Int, dir: Direction): Point {
+            val rawX = when (dir) {
+                Direction.LEFT -> x - 1
+                Direction.RIGHT -> x + 1
+                else -> x
+            }
+            val rawY = when (dir) {
+                Direction.UP -> y - 1
+                Direction.DOWN -> y + 1
+                else -> y
+            }
+            val wrappedX = (rawX % gridCols + gridCols) % gridCols
+            val wrappedY = (rawY % gridRows + gridRows) % gridRows
+            return Point(wrappedX, wrappedY)
         }
 
-        assertTrue(isOutOfBounds(Point(-1, 10)))
-        assertTrue(isOutOfBounds(Point(25, 10)))
-        assertTrue(isOutOfBounds(Point(10, -1)))
-        assertTrue(isOutOfBounds(Point(10, 28)))
-        assertFalse(isOutOfBounds(Point(10, 14)))
+        // Left boundary wrap -> reappears at rightmost column (24)
+        assertEquals(Point(24, 10), wrapPoint(0, 10, Direction.LEFT))
+        // Right boundary wrap -> reappears at leftmost column (0)
+        assertEquals(Point(0, 10), wrapPoint(24, 10, Direction.RIGHT))
+        // Top boundary wrap -> reappears at bottommost row (27)
+        assertEquals(Point(10, 27), wrapPoint(10, 0, Direction.UP))
+        // Bottom boundary wrap -> reappears at topmost row (0)
+        assertEquals(Point(10, 0), wrapPoint(10, 27, Direction.DOWN))
+        // Normal in-bounds movement
+        assertEquals(Point(11, 14), wrapPoint(10, 14, Direction.RIGHT))
     }
 
     @Test

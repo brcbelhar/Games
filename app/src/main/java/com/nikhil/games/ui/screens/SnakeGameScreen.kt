@@ -171,16 +171,23 @@ fun SnakeGameScreen(
             delay(gameSpeedMs)
             direction = nextDirection
             val head = snake.first()
-            val newHead = when (direction) {
-                Direction.UP -> Point(head.x, head.y - 1)
-                Direction.DOWN -> Point(head.x, head.y + 1)
-                Direction.LEFT -> Point(head.x - 1, head.y)
-                Direction.RIGHT -> Point(head.x + 1, head.y)
+            val rawX = when (direction) {
+                Direction.LEFT -> head.x - 1
+                Direction.RIGHT -> head.x + 1
+                else -> head.x
             }
+            val rawY = when (direction) {
+                Direction.UP -> head.y - 1
+                Direction.DOWN -> head.y + 1
+                else -> head.y
+            }
+            val wrappedX = (rawX % GRID_COLS + GRID_COLS) % GRID_COLS
+            val wrappedY = (rawY % gridRows + gridRows) % gridRows
+            val newHead = Point(wrappedX, wrappedY)
 
             // Collision check
             val bodyToCheck = if (newHead == foodItem.location) snake else snake.dropLast(1)
-            if (newHead.x < 0 || newHead.x >= GRID_COLS || newHead.y < 0 || newHead.y >= gridRows || newHead in bodyToCheck) {
+            if (newHead in bodyToCheck) {
                 status = GameStatus.GAME_OVER
                 soundManager?.playSound(SoundEffect.GAME_OVER)
                 onScoreUpdated(score)
@@ -264,6 +271,19 @@ fun SnakeGameScreen(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        restartGame()
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Restart",
+                        tint = NeonCyan
+                    )
+                }
+
                 IconButton(
                     onClick = {
                         soundManager?.playSound(SoundEffect.CLICK)
