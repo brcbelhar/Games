@@ -60,6 +60,29 @@ class UpdateUnitTest {
     }
 
     @Test
+    fun testGitHubReleaseUrl_JsonParsing() {
+        val versionName = "5.1"
+        val expectedUrl = "https://github.com/brcbelhar/Games/releases/download/v$versionName/app-release.apk"
+        val jsonContent = """
+            {
+              "versionCode": 8,
+              "versionName": "$versionName",
+              "releaseNotes": "GitHub Release v$versionName notes",
+              "downloadUrl": "$expectedUrl",
+              "forceUpdate": false
+            }
+        """.trimIndent()
+
+        val gson = Gson()
+        val updateInfo = gson.fromJson(jsonContent, UpdateInfo::class.java)
+
+        assertEquals(8, updateInfo.versionCode)
+        assertEquals("5.1", updateInfo.versionName)
+        assertEquals(expectedUrl, updateInfo.downloadUrl)
+        assertTrue(updateInfo.downloadUrl.contains("/releases/download/v5.1/"))
+    }
+
+    @Test
     fun testUpdateInfo_VersionComparison() {
         val currentVersionCode = 1
 

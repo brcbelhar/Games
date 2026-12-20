@@ -2,6 +2,6 @@
   "versionCode": 8,
   "versionName": "5.1",
   "releaseNotes": "Release v5.1: Performance improvements, UI updates, and auto-update facility.",
-  "downloadUrl": "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk",
+  "downloadUrl": "https://github.com/brcbelhar/Games/releases/download/v5.1/app-release.apk",
   "forceUpdate": false
 }

@@ -73,21 +73,57 @@ dependencies {
 
 val rootDirFile = project.rootDir
 val buildDirFile = layout.buildDirectory
-val defaultVersionCode = android.defaultConfig.versionCode ?: 1
-val defaultVersionName = android.defaultConfig.versionName ?: "1.0"
+val defaultConfigCode = android.defaultConfig.versionCode ?: 1
+val defaultConfigName = android.defaultConfig.versionName ?: "1.0"
 
 tasks.register("publishUpdate") {
     group = "publishing"
-    description = "Builds release APK, generates update/version.json with current version code and release notes, and pushes output to update/"
+    description = "Builds release APK, updates version metadata, creates release git tags, generates update/version.json, and pushes to GitHub."
     dependsOn("assembleRelease")
+    notCompatibleWithConfigurationCache("Task executes git CLI commands and updates release files")
 
     val updateDir = File(rootDirFile, "update")
     val buildDir = buildDirFile.get().asFile
     val rootDir = rootDirFile
-    val code = defaultVersionCode
-    val name = defaultVersionName
+
+    val inputCode = if (project.hasProperty("versionCode")) {
+        project.property("versionCode").toString().toIntOrNull() ?: defaultConfigCode
+    } else {
+        defaultConfigCode
+    }
+
+    val inputName = if (project.hasProperty("versionName")) {
+        project.property("versionName").toString()
+    } else {
+        defaultConfigName
+    }
+
+    val inputForceUpdate = if (project.hasProperty("forceUpdate")) {
+        project.property("forceUpdate").toString().toBoolean()
+    } else {
+        false
+    }
+
+    val inputNotes = if (project.hasProperty("releaseNotes")) {
+        project.property("releaseNotes").toString()
+    } else {
+        "Release v$inputName: Performance improvements, UI updates, and auto-update facility."
+    }
+
+    val useRaw = project.hasProperty("useRawUrl") && project.property("useRawUrl").toString().toBoolean()
 
     doLast {
+        val code = inputCode
+        val name = inputName
+        val forceUpdate = inputForceUpdate
+        val notes = inputNotes
+
+        val releaseUrl = if (useRaw) {
+            "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk"
+        } else {
+            "https://github.com/brcbelhar/Games/releases/download/v$name/app-release.apk"
+        }
+
         if (!updateDir.exists()) {
             updateDir.mkdirs()
         }
@@ -105,15 +141,13 @@ tasks.register("publishUpdate") {
             println("Warning: Release APK not found in ${releaseApkDir.absolutePath}")
         }
 
-        val notes = "Release v$name: Performance improvements, UI updates, and auto-update facility."
-
         val jsonContent = """
             {
               "versionCode": $code,
               "versionName": "$name",
               "releaseNotes": "$notes",
-              "downloadUrl": "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk",
-              "forceUpdate": false
+              "downloadUrl": "$releaseUrl",
+              "forceUpdate": $forceUpdate
             }
         """.trimIndent()
 
@@ -123,17 +157,31 @@ tasks.register("publishUpdate") {
         println(jsonContent)
 
         try {
+            val tag = "v$name"
             ProcessBuilder("git", "add", ".").directory(rootDir).start().waitFor()
             val commitExit = ProcessBuilder("git", "commit", "-m", "Publish update v$name (Code $code)").directory(rootDir).start().waitFor()
             if (commitExit == 0) {
-                val pushExit = ProcessBuilder("git", "push", "origin", "main").directory(rootDir).start().waitFor()
-                if (pushExit == 0) {
-                    println("Pushed update v$name (Code $code) to GitHub repository brcbelhar/Games.")
-                } else {
-                    println("Warning: Git push returned exit code $pushExit")
-                }
+                println("Committed release changes for v$name.")
             } else {
                 println("Git commit skipped or nothing new to commit (code $commitExit).")
+            }
+
+            // Create Git Tag if it doesn't already exist
+            val tagCheckExit = ProcessBuilder("git", "rev-parse", tag).directory(rootDir).start().waitFor()
+            if (tagCheckExit != 0) {
+                val tagExit = ProcessBuilder("git", "tag", "-a", tag, "-m", "Release $tag").directory(rootDir).start().waitFor()
+                if (tagExit == 0) {
+                    println("Created git tag: $tag")
+                }
+            } else {
+                println("Git tag $tag already exists.")
+            }
+
+            val pushExit = ProcessBuilder("git", "push", "origin", "main", "--tags").directory(rootDir).start().waitFor()
+            if (pushExit == 0) {
+                println("Pushed update v$name (Code $code) and tags to GitHub repository brcbelhar/Games.")
+            } else {
+                println("Warning: Git push returned exit code $pushExit")
             }
         } catch (e: Exception) {
             println("Git commit/push exception: ${e.message}")
