@@ -240,21 +240,52 @@ fun AboutScreen(
                             }
                         }
                     }
+                    is UpdateState.ReadyToInstall -> {
+                        val info = updateState.updateInfo
+                        Column {
+                            Text("Update Ready: v${info.versionName}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("APK downloaded. Tap below to install.", fontSize = 12.sp, color = Color.LightGray)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = { onStartDownload(info.downloadUrl) },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Install Now", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                     is UpdateState.Downloading -> {
                         Column {
-                            Text(
-                                text = "Downloading... ${(updateState.progress * 100).toInt()}%",
-                                fontSize = 13.sp,
-                                color = NeonGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { updateState.progress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = NeonGreen,
-                                trackColor = Color.DarkGray
-                            )
+                            if (updateState.progress < 0f) {
+                                Text(
+                                    text = "Downloading update...",
+                                    fontSize = 13.sp,
+                                    color = NeonGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = NeonGreen,
+                                    trackColor = Color.DarkGray
+                                )
+                            } else {
+                                Text(
+                                    text = "Downloading... ${(updateState.progress * 100).toInt()}%",
+                                    fontSize = 13.sp,
+                                    color = NeonGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { updateState.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = NeonGreen,
+                                    trackColor = Color.DarkGray
+                                )
+                            }
                         }
                     }
                     is UpdateState.Error -> {

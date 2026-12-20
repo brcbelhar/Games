@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+import java.io.File
+
 sealed interface UpdateState {
     object Idle : UpdateState
     object Checking : UpdateState
@@ -19,6 +21,7 @@ sealed interface UpdateState {
     data class UpToDate(val message: String = "Your app is up to date!") : UpdateState
     data class ForceUpdateRequired(val updateInfo: UpdateInfo) : UpdateState
     data class Downloading(val updateInfo: UpdateInfo?, val progress: Float) : UpdateState
+    data class ReadyToInstall(val updateInfo: UpdateInfo, val apkFile: File) : UpdateState
     data class Error(val message: String, val updateInfo: UpdateInfo? = null) : UpdateState
 }
 
@@ -68,13 +71,23 @@ class MainViewModel(
     }
 
     fun startDownload(context: Context, updateInfo: UpdateInfo) {
-        _updateState.value = UpdateState.Downloading(updateInfo, 0f)
+        val cachedApk = AppUpdateDownloader.getValidDownloadedApk(context)
+        if (cachedApk != null) {
+            _updateState.value = UpdateState.ReadyToInstall(updateInfo, cachedApk)
+            installDownloadedApk(context, updateInfo, cachedApk)
+            return
+        }
+
+        _updateState.value = UpdateState.Downloading(updateInfo, -1f)
         viewModelScope.launch {
             val downloader = AppUpdateDownloader(context)
             downloader.downloadAndInstall(
                 downloadUrl = updateInfo.downloadUrl,
                 onProgress = { progress ->
                     _updateState.value = UpdateState.Downloading(updateInfo, progress)
+                },
+                onSuccess = { apkFile ->
+                    _updateState.value = UpdateState.ReadyToInstall(updateInfo, apkFile)
                 },
                 onError = { error ->
                     _updateState.value = UpdateState.Error(error, updateInfo)
@@ -83,11 +96,20 @@ class MainViewModel(
         }
     }
 
+    fun installDownloadedApk(context: Context, updateInfo: UpdateInfo, apkFile: File) {
+        try {
+            AppUpdateDownloader.installApk(context, apkFile)
+        } catch (e: Exception) {
+            _updateState.value = UpdateState.Error(e.toUserFriendlyErrorMessage(), updateInfo)
+        }
+    }
+
     fun startDownload(context: Context, downloadUrl: String) {
         val currentInfo = when (val s = _updateState.value) {
             is UpdateState.UpdateAvailable -> s.updateInfo
             is UpdateState.ForceUpdateRequired -> s.updateInfo
             is UpdateState.Downloading -> s.updateInfo
+            is UpdateState.ReadyToInstall -> s.updateInfo
             is UpdateState.Error -> s.updateInfo
             else -> null
         }
@@ -99,6 +121,30 @@ class MainViewModel(
             forceUpdate = false
         )
         startDownload(context, infoToUse)
+    }
+
+    fun checkResumeState(context: Context, currentVersionCode: Int) {
+        val currentState = _updateState.value
+        val info = when (currentState) {
+            is UpdateState.UpdateAvailable -> currentState.updateInfo
+            is UpdateState.ForceUpdateRequired -> currentState.updateInfo
+            is UpdateState.Downloading -> currentState.updateInfo
+            is UpdateState.ReadyToInstall -> currentState.updateInfo
+            is UpdateState.Error -> currentState.updateInfo
+            else -> null
+        }
+
+        if (info != null) {
+            if (currentVersionCode >= info.versionCode) {
+                AppUpdateDownloader.getUpdateApkFile(context).delete()
+                _updateState.value = UpdateState.UpToDate("App successfully updated to v${info.versionName}")
+            } else {
+                val validApk = AppUpdateDownloader.getValidDownloadedApk(context)
+                if (validApk != null) {
+                    _updateState.value = UpdateState.ReadyToInstall(info, validApk)
+                }
+            }
+        }
     }
 
     fun dismissUpdateDialog() {

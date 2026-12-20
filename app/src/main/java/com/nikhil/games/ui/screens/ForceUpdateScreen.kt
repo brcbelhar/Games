@@ -37,6 +37,7 @@ import com.nikhil.games.ui.theme.NeonOrange
 fun ForceUpdateScreen(
     updateInfo: UpdateInfo,
     downloadProgress: Float? = null,
+    isReadyToInstall: Boolean = false,
     onUpdateClick: () -> Unit
 ) {
     Column(
@@ -57,7 +58,7 @@ fun ForceUpdateScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "CRITICAL UPDATE REQUIRED",
+            text = if (isReadyToInstall) "UPDATE READY TO INSTALL" else "CRITICAL UPDATE REQUIRED",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = NeonOrange,
@@ -67,7 +68,10 @@ fun ForceUpdateScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "A required update (v${updateInfo.versionName}) is available. Please update the app to continue playing.",
+            text = if (isReadyToInstall)
+                "The update (v${updateInfo.versionName}) has been downloaded. Tap install to finish updating."
+            else
+                "A required update (v${updateInfo.versionName}) is available. Please update the app to continue playing.",
             fontSize = 14.sp,
             color = Color.LightGray,
             textAlign = TextAlign.Center
@@ -98,22 +102,54 @@ fun ForceUpdateScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        if (downloadProgress != null) {
-            Text(
-                text = "Downloading Update... ${(downloadProgress * 100).toInt()}%",
-                fontSize = 14.sp,
-                color = NeonGreen,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { downloadProgress },
+        if (isReadyToInstall) {
+            Button(
+                onClick = onUpdateClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp),
-                color = NeonGreen,
-                trackColor = Color.DarkGray
-            )
+                    .height(50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "INSTALL UPDATE NOW",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        } else if (downloadProgress != null) {
+            if (downloadProgress < 0f) {
+                Text(
+                    text = "Downloading Update...",
+                    fontSize = 14.sp,
+                    color = NeonGreen,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                    color = NeonGreen,
+                    trackColor = Color.DarkGray
+                )
+            } else {
+                Text(
+                    text = "Downloading Update... ${(downloadProgress * 100).toInt()}%",
+                    fontSize = 14.sp,
+                    color = NeonGreen,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { downloadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                    color = NeonGreen,
+                    trackColor = Color.DarkGray
+                )
+            }
         } else {
             Button(
                 onClick = onUpdateClick,

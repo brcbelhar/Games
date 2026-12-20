@@ -226,6 +226,36 @@ class UpdateUnitTest {
     }
 
     @Test
+    fun testReadyToInstallState() {
+        val fakeInfo = UpdateInfo(
+            versionCode = 10,
+            versionName = "2.5",
+            releaseNotes = "New features",
+            downloadUrl = "https://example.com/v10.apk",
+            forceUpdate = false
+        )
+        val mockFile = java.io.File("mock/path/update.apk")
+        val readyState = UpdateState.ReadyToInstall(fakeInfo, mockFile)
+
+        assertEquals(fakeInfo, readyState.updateInfo)
+        assertEquals(mockFile, readyState.apkFile)
+    }
+
+    @Test
+    fun testDownloadingState_IndeterminateProgress() {
+        val fakeInfo = UpdateInfo(
+            versionCode = 10,
+            versionName = "2.5",
+            releaseNotes = "New features",
+            downloadUrl = "https://example.com/v10.apk",
+            forceUpdate = false
+        )
+        val downloadingState = UpdateState.Downloading(fakeInfo, -1f)
+        assertEquals(fakeInfo, downloadingState.updateInfo)
+        assertEquals(-1f, downloadingState.progress)
+    }
+
+    @Test
     fun testNetworkErrorFormatter() {
         val hostException = UnknownHostException("Unable to resolve host \"raw.githubusercontent.com\": No address associated with hostname")
         assertEquals(

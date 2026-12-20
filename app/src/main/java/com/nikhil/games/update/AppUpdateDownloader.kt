@@ -20,10 +20,13 @@ import java.io.FileOutputStream
 class AppUpdateDownloader(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
+                .header("Accept-Encoding", "identity")
                 .header("Cache-Control", "no-cache, no-store")
                 .header("Pragma", "no-cache")
                 .build()
@@ -34,9 +37,25 @@ class AppUpdateDownloader(private val context: Context) {
     suspend fun downloadAndInstall(
         downloadUrl: String,
         onProgress: (Float) -> Unit,
+        onSuccess: (File) -> Unit,
         onError: (String) -> Unit
     ) {
         withContext(Dispatchers.IO) {
+            // Check if valid cached APK already exists
+            val existingApk = getValidDownloadedApk(context)
+            if (existingApk != null) {
+                withContext(Dispatchers.Main) {
+                    onProgress(1.0f)
+                    onSuccess(existingApk)
+                    try {
+                        installApk(context, existingApk)
+                    } catch (e: Exception) {
+                        onError(e.toUserFriendlyErrorMessage())
+                    }
+                }
+                return@withContext
+            }
+
             val urlsToTry = buildDownloadUrlsList(downloadUrl)
             var lastErrorMessage = ""
 
@@ -70,17 +89,14 @@ class AppUpdateDownloader(private val context: Context) {
                         return@withContext
                     }
 
-                    val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
-                    if (!targetDir.exists()) {
-                        targetDir.mkdirs()
-                    }
-                    val apkFile = File(targetDir, "update.apk")
+                    val apkFile = getUpdateApkFile(context)
                     if (apkFile.exists()) {
                         apkFile.delete()
                     }
 
                     val contentLength = body.contentLength()
                     var bytesReadTotal = 0L
+                    var lastReportedProgress = -2f
 
                     body.byteStream().use { input ->
                         FileOutputStream(apkFile).use { output ->
@@ -90,9 +106,19 @@ class AppUpdateDownloader(private val context: Context) {
                                 output.write(buffer, 0, bytesRead)
                                 bytesReadTotal += bytesRead
                                 if (contentLength > 0) {
-                                    val progress = bytesReadTotal.toFloat() / contentLength.toFloat()
-                                    withContext(Dispatchers.Main) {
-                                        onProgress(progress)
+                                    val progress = (bytesReadTotal.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
+                                    if (progress - lastReportedProgress >= 0.01f || progress == 1.0f) {
+                                        lastReportedProgress = progress
+                                        withContext(Dispatchers.Main) {
+                                            onProgress(progress)
+                                        }
+                                    }
+                                } else {
+                                    if (lastReportedProgress != -1f) {
+                                        lastReportedProgress = -1f
+                                        withContext(Dispatchers.Main) {
+                                            onProgress(-1f)
+                                        }
                                     }
                                 }
                             }
@@ -100,8 +126,21 @@ class AppUpdateDownloader(private val context: Context) {
                         }
                     }
 
+                    if (!validateApk(context, apkFile)) {
+                        apkFile.delete()
+                        lastErrorMessage = "Downloaded APK package is invalid or corrupted. Please try downloading again."
+                        if (index < urlsToTry.size - 1) {
+                            continue
+                        }
+                        withContext(Dispatchers.Main) {
+                            onError(lastErrorMessage)
+                        }
+                        return@withContext
+                    }
+
                     withContext(Dispatchers.Main) {
                         onProgress(1.0f)
+                        onSuccess(apkFile)
                         try {
                             installApk(context, apkFile)
                         } catch (e: Exception) {
@@ -124,6 +163,19 @@ class AppUpdateDownloader(private val context: Context) {
     }
 
     companion object {
+        fun getUpdateApkFile(context: Context): File {
+            val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+            if (!targetDir.exists()) {
+                targetDir.mkdirs()
+            }
+            return File(targetDir, "update.apk")
+        }
+
+        fun getValidDownloadedApk(context: Context): File? {
+            val file = getUpdateApkFile(context)
+            return if (validateApk(context, file)) file else null
+        }
+
         fun buildDownloadUrlsList(primaryUrl: String): List<String> {
             val list = mutableListOf<String>()
             if (primaryUrl.isNotBlank()) {

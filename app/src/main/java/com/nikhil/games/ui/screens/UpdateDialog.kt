@@ -27,15 +27,18 @@ import com.nikhil.games.ui.theme.NeonPink
 fun UpdateDialog(
     updateInfo: UpdateInfo,
     downloadProgress: Float? = null,
+    isReadyToInstall: Boolean = false,
     onUpdateClick: () -> Unit,
     onDismissClick: () -> Unit
 ) {
+    val canDismiss = downloadProgress == null || isReadyToInstall
+
     AlertDialog(
-        onDismissRequest = { if (downloadProgress == null) onDismissClick() },
+        onDismissRequest = { if (canDismiss) onDismissClick() },
         containerColor = ArcadeCardBg,
         title = {
             Text(
-                text = "New Update Available! (v${updateInfo.versionName})",
+                text = if (isReadyToInstall) "Update Ready to Install! (v${updateInfo.versionName})" else "New Update Available! (v${updateInfo.versionName})",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeonCyan
@@ -56,35 +59,61 @@ fun UpdateDialog(
                     color = Color.LightGray
                 )
 
-                if (downloadProgress != null) {
+                if (isReadyToInstall) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Downloading... ${(downloadProgress * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = NeonGreen
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { downloadProgress },
-                        modifier = Modifier.fillMaxWidth(),
+                        text = "APK file downloaded. Tap 'Install Now' to proceed.",
+                        fontSize = 13.sp,
                         color = NeonGreen,
-                        trackColor = Color.DarkGray
+                        fontWeight = FontWeight.SemiBold
                     )
+                } else if (downloadProgress != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    if (downloadProgress < 0f) {
+                        Text(
+                            text = "Downloading update...",
+                            fontSize = 12.sp,
+                            color = NeonGreen
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = NeonGreen,
+                            trackColor = Color.DarkGray
+                        )
+                    } else {
+                        Text(
+                            text = "Downloading... ${(downloadProgress * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            color = NeonGreen
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = NeonGreen,
+                            trackColor = Color.DarkGray
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = onUpdateClick,
-                enabled = downloadProgress == null,
+                enabled = canDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Update Now", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isReadyToInstall) "Install Now" else "Update Now",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
-            if (downloadProgress == null) {
+            if (canDismiss) {
                 OutlinedButton(
                     onClick = onDismissClick,
                     shape = RoundedCornerShape(8.dp)

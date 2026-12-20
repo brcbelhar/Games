@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -156,6 +160,20 @@ fun ArcadeAppContainer(
         mainViewModel.checkForUpdate(currentVersionCode = currentVersionCode, isManualCheck = false)
     }
 
+    // Resume lifecycle observer to update state when returning to app
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                mainViewModel.checkResumeState(context, currentVersionCode)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     // System Back Button Handling
     BackHandler(enabled = true) {
         when (currentScreen) {
@@ -208,6 +226,26 @@ fun ArcadeAppContainer(
                     downloadProgress = currentUpdateState.progress,
                     onUpdateClick = {},
                     onDismissClick = {}
+                )
+            }
+        }
+        is UpdateState.ReadyToInstall -> {
+            val info = currentUpdateState.updateInfo
+            if (info.forceUpdate) {
+                ForceUpdateScreen(
+                    updateInfo = info,
+                    downloadProgress = null,
+                    isReadyToInstall = true,
+                    onUpdateClick = { mainViewModel.installDownloadedApk(context, info, currentUpdateState.apkFile) }
+                )
+                return
+            } else {
+                UpdateDialog(
+                    updateInfo = info,
+                    downloadProgress = null,
+                    isReadyToInstall = true,
+                    onUpdateClick = { mainViewModel.installDownloadedApk(context, info, currentUpdateState.apkFile) },
+                    onDismissClick = { mainViewModel.dismissUpdateDialog() }
                 )
             }
         }

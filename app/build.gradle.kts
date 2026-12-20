@@ -13,8 +13,8 @@ android {
         applicationId = "com.nikhil.games"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "9.1"
+        versionCode = 10
+        versionName = "10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
