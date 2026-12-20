@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "2.1",
-  "releaseNotes": "Release v2.1: Performance improvements, UI updates, and auto-update facility.",
-  "downloadUrl": "https://github.com/brcbelhar/Games/releases/download/v2.1/app-release.apk",
+  "versionCode": 7,
+  "versionName": "7.1",
+  "releaseNotes": "Release v7.1: Performance improvements, UI updates, and auto-update facility.",
+  "downloadUrl": "https://github.com/brcbelhar/Games/releases/download/v7.1/app-release.apk",
   "forceUpdate": false
 }
