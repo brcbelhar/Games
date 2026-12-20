@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "8.1",
-  "releaseNotes": "Release v8.1: Performance improvements, UI updates, and auto-update facility.",
+  "versionCode": 9,
+  "versionName": "9.1",
+  "releaseNotes": "Release v9.1: Performance improvements, UI updates, and auto-update facility.",
   "downloadUrl": "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk",
   "forceUpdate": false
 }
