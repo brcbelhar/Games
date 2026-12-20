@@ -37,74 +37,107 @@ class AppUpdateDownloader(private val context: Context) {
         onError: (String) -> Unit
     ) {
         withContext(Dispatchers.IO) {
-            try {
-                val request = Request.Builder()
-                    .url(downloadUrl)
-                    .build()
+            val urlsToTry = buildDownloadUrlsList(downloadUrl)
+            var lastErrorMessage = ""
 
-                val response = client.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    withContext(Dispatchers.Main) {
-                        onError("Download failed with HTTP code ${response.code}")
+            for ((index, currentUrl) in urlsToTry.withIndex()) {
+                try {
+                    val request = Request.Builder()
+                        .url(currentUrl)
+                        .build()
+
+                    val response = client.newCall(request).execute()
+                    if (!response.isSuccessful) {
+                        lastErrorMessage = "Download failed with HTTP code ${response.code}"
+                        if ((response.code == 404 || response.code == 403) && index < urlsToTry.size - 1) {
+                            continue
+                        }
+                        withContext(Dispatchers.Main) {
+                            onError(lastErrorMessage)
+                        }
+                        return@withContext
                     }
-                    return@withContext
-                }
 
-                val body = response.body
-                if (body == null) {
-                    withContext(Dispatchers.Main) {
-                        onError("Empty response body from download server")
+                    val body = response.body
+                    if (body == null) {
+                        lastErrorMessage = "Empty response body from download server"
+                        if (index < urlsToTry.size - 1) {
+                            continue
+                        }
+                        withContext(Dispatchers.Main) {
+                            onError(lastErrorMessage)
+                        }
+                        return@withContext
                     }
-                    return@withContext
-                }
 
-                val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
-                if (!targetDir.exists()) {
-                    targetDir.mkdirs()
-                }
-                val apkFile = File(targetDir, "update.apk")
-                if (apkFile.exists()) {
-                    apkFile.delete()
-                }
+                    val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+                    if (!targetDir.exists()) {
+                        targetDir.mkdirs()
+                    }
+                    val apkFile = File(targetDir, "update.apk")
+                    if (apkFile.exists()) {
+                        apkFile.delete()
+                    }
 
-                val contentLength = body.contentLength()
-                var bytesReadTotal = 0L
+                    val contentLength = body.contentLength()
+                    var bytesReadTotal = 0L
 
-                body.byteStream().use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        val buffer = ByteArray(8192)
-                        var bytesRead: Int
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            bytesReadTotal += bytesRead
-                            if (contentLength > 0) {
-                                val progress = bytesReadTotal.toFloat() / contentLength.toFloat()
-                                withContext(Dispatchers.Main) {
-                                    onProgress(progress)
+                    body.byteStream().use { input ->
+                        FileOutputStream(apkFile).use { output ->
+                            val buffer = ByteArray(8192)
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                output.write(buffer, 0, bytesRead)
+                                bytesReadTotal += bytesRead
+                                if (contentLength > 0) {
+                                    val progress = bytesReadTotal.toFloat() / contentLength.toFloat()
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(progress)
+                                    }
                                 }
                             }
+                            output.flush()
                         }
-                        output.flush()
                     }
-                }
 
-                withContext(Dispatchers.Main) {
-                    onProgress(1.0f)
-                    try {
-                        installApk(context, apkFile)
-                    } catch (e: Exception) {
-                        onError(e.toUserFriendlyErrorMessage())
+                    withContext(Dispatchers.Main) {
+                        onProgress(1.0f)
+                        try {
+                            installApk(context, apkFile)
+                        } catch (e: Exception) {
+                            onError(e.toUserFriendlyErrorMessage())
+                        }
                     }
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    onError(e.toUserFriendlyErrorMessage())
+                    return@withContext
+                } catch (e: Exception) {
+                    lastErrorMessage = e.toUserFriendlyErrorMessage()
+                    if (index < urlsToTry.size - 1) {
+                        continue
+                    }
+                    withContext(Dispatchers.Main) {
+                        onError(lastErrorMessage)
+                    }
+                    return@withContext
                 }
             }
         }
     }
 
     companion object {
+        fun buildDownloadUrlsList(primaryUrl: String): List<String> {
+            val list = mutableListOf<String>()
+            if (primaryUrl.isNotBlank()) {
+                list.add(primaryUrl)
+            }
+            val rawFallback = "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk"
+            if (primaryUrl.contains("/releases/download/") && !list.contains(rawFallback)) {
+                list.add(rawFallback)
+            } else if (!primaryUrl.contains("raw.githubusercontent.com") && !list.contains(rawFallback)) {
+                list.add(rawFallback)
+            }
+            return list
+        }
+
         fun validateApk(context: Context, apkFile: File): Boolean {
             if (!apkFile.exists() || apkFile.length() <= 0) {
                 return false

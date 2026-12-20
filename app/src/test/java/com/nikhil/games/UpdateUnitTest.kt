@@ -83,6 +83,16 @@ class UpdateUnitTest {
     }
 
     @Test
+    fun testAppUpdateDownloader_BuildDownloadUrlsList() {
+        val primaryReleaseUrl = "https://github.com/brcbelhar/Games/releases/download/v7.1/app-release.apk"
+        val urls = com.nikhil.games.update.AppUpdateDownloader.buildDownloadUrlsList(primaryReleaseUrl)
+
+        assertEquals(2, urls.size)
+        assertEquals(primaryReleaseUrl, urls[0])
+        assertEquals("https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk", urls[1])
+    }
+
+    @Test
     fun testUpdateInfo_VersionComparison() {
         val currentVersionCode = 1
 
