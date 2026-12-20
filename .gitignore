@@ -1,5 +1,6 @@
 # Built application files
 *.apk
+!update/app-release.apk
 *.aab
 *.ap_
 *.dex

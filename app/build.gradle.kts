@@ -132,7 +132,7 @@ tasks.register("publishUpdate") {
         "Release v$inputName: Performance improvements, UI updates, and auto-update facility."
     }
 
-    val useRaw = project.hasProperty("useRawUrl") && project.property("useRawUrl").toString().toBoolean()
+    val useGitHubRelease = project.hasProperty("useGitHubRelease") && project.property("useGitHubRelease").toString().toBoolean()
 
     doLast {
         val code = inputCode
@@ -140,10 +140,10 @@ tasks.register("publishUpdate") {
         val forceUpdate = inputForceUpdate
         val notes = inputNotes
 
-        val releaseUrl = if (useRaw) {
-            "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk"
-        } else {
+        val releaseUrl = if (useGitHubRelease) {
             "https://github.com/brcbelhar/Games/releases/download/v$name/app-release.apk"
+        } else {
+            "https://raw.githubusercontent.com/brcbelhar/Games/main/update/app-release.apk"
         }
 
         if (!updateDir.exists()) {
