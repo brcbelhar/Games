@@ -18,8 +18,8 @@ sealed interface UpdateState {
     data class UpdateAvailable(val updateInfo: UpdateInfo) : UpdateState
     data class UpToDate(val message: String = "Your app is up to date!") : UpdateState
     data class ForceUpdateRequired(val updateInfo: UpdateInfo) : UpdateState
-    data class Downloading(val progress: Float) : UpdateState
-    data class Error(val message: String) : UpdateState
+    data class Downloading(val updateInfo: UpdateInfo?, val progress: Float) : UpdateState
+    data class Error(val message: String, val updateInfo: UpdateInfo? = null) : UpdateState
 }
 
 class MainViewModel(
@@ -67,20 +67,38 @@ class MainViewModel(
         }
     }
 
-    fun startDownload(context: Context, downloadUrl: String) {
-        _updateState.value = UpdateState.Downloading(0f)
+    fun startDownload(context: Context, updateInfo: UpdateInfo) {
+        _updateState.value = UpdateState.Downloading(updateInfo, 0f)
         viewModelScope.launch {
             val downloader = AppUpdateDownloader(context)
             downloader.downloadAndInstall(
-                downloadUrl = downloadUrl,
+                downloadUrl = updateInfo.downloadUrl,
                 onProgress = { progress ->
-                    _updateState.value = UpdateState.Downloading(progress)
+                    _updateState.value = UpdateState.Downloading(updateInfo, progress)
                 },
                 onError = { error ->
-                    _updateState.value = UpdateState.Error(error)
+                    _updateState.value = UpdateState.Error(error, updateInfo)
                 }
             )
         }
+    }
+
+    fun startDownload(context: Context, downloadUrl: String) {
+        val currentInfo = when (val s = _updateState.value) {
+            is UpdateState.UpdateAvailable -> s.updateInfo
+            is UpdateState.ForceUpdateRequired -> s.updateInfo
+            is UpdateState.Downloading -> s.updateInfo
+            is UpdateState.Error -> s.updateInfo
+            else -> null
+        }
+        val infoToUse = currentInfo ?: UpdateInfo(
+            versionCode = 0,
+            versionName = "",
+            releaseNotes = "",
+            downloadUrl = downloadUrl,
+            forceUpdate = false
+        )
+        startDownload(context, infoToUse)
     }
 
     fun dismissUpdateDialog() {

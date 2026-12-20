@@ -175,23 +175,53 @@ fun ArcadeAppContainer(
         }
     }
 
-    // Check if Force Update is active
-    val currentUpdateState = updateState
-    if (currentUpdateState is UpdateState.ForceUpdateRequired) {
-        ForceUpdateScreen(
-            updateInfo = currentUpdateState.updateInfo,
-            onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo.downloadUrl) }
-        )
-        return
-    }
-
-    // Display Optional Update Dialog if available
-    if (currentUpdateState is UpdateState.UpdateAvailable) {
-        UpdateDialog(
-            updateInfo = currentUpdateState.updateInfo,
-            onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo.downloadUrl) },
-            onDismissClick = { mainViewModel.dismissUpdateDialog() }
-        )
+    // Handle Update Dialogs & Force Update Screen
+    when (val currentUpdateState = updateState) {
+        is UpdateState.ForceUpdateRequired -> {
+            ForceUpdateScreen(
+                updateInfo = currentUpdateState.updateInfo,
+                downloadProgress = null,
+                onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo) }
+            )
+            return
+        }
+        is UpdateState.UpdateAvailable -> {
+            UpdateDialog(
+                updateInfo = currentUpdateState.updateInfo,
+                downloadProgress = null,
+                onUpdateClick = { mainViewModel.startDownload(context, currentUpdateState.updateInfo) },
+                onDismissClick = { mainViewModel.dismissUpdateDialog() }
+            )
+        }
+        is UpdateState.Downloading -> {
+            val info = currentUpdateState.updateInfo
+            if (info != null && info.forceUpdate) {
+                ForceUpdateScreen(
+                    updateInfo = info,
+                    downloadProgress = currentUpdateState.progress,
+                    onUpdateClick = {}
+                )
+                return
+            } else if (info != null) {
+                UpdateDialog(
+                    updateInfo = info,
+                    downloadProgress = currentUpdateState.progress,
+                    onUpdateClick = {},
+                    onDismissClick = {}
+                )
+            }
+        }
+        is UpdateState.Error -> {
+            val info = currentUpdateState.updateInfo
+            if (info != null) {
+                com.nikhil.games.ui.screens.UpdateErrorDialog(
+                    errorMessage = currentUpdateState.message,
+                    onRetryClick = { mainViewModel.startDownload(context, info) },
+                    onDismissClick = { mainViewModel.dismissUpdateDialog() }
+                )
+            }
+        }
+        else -> {}
     }
 
     when (currentScreen) {

@@ -403,21 +403,36 @@ fun BreakoutGameScreen(
                 color = NeonOrange
             )
 
-            IconButton(
-                onClick = {
-                    status = when (status) {
-                        GameStatus.RUNNING -> GameStatus.PAUSED
-                        GameStatus.PAUSED -> GameStatus.RUNNING
-                        else -> status
-                    }
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    contentDescription = "Pause",
-                    tint = NeonYellow
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        restartGame()
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Restart",
+                        tint = NeonOrange
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        status = when (status) {
+                            GameStatus.RUNNING -> GameStatus.PAUSED
+                            GameStatus.PAUSED -> GameStatus.RUNNING
+                            else -> status
+                        }
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (status == GameStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = "Pause",
+                        tint = NeonYellow
+                    )
+                }
             }
         }
 

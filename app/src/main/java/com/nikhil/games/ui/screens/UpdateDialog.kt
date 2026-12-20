@@ -21,6 +21,7 @@ import com.nikhil.games.data.update.UpdateInfo
 import com.nikhil.games.ui.theme.ArcadeCardBg
 import com.nikhil.games.ui.theme.NeonCyan
 import com.nikhil.games.ui.theme.NeonGreen
+import com.nikhil.games.ui.theme.NeonPink
 
 @Composable
 fun UpdateDialog(
@@ -90,6 +91,50 @@ fun UpdateDialog(
                 ) {
                     Text("Later", color = Color.Gray)
                 }
+            }
+        }
+    )
+}
+
+@Composable
+fun UpdateErrorDialog(
+    errorMessage: String,
+    onRetryClick: () -> Unit,
+    onDismissClick: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismissClick,
+        containerColor = ArcadeCardBg,
+        title = {
+            Text(
+                text = "Update Error",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = NeonPink
+            )
+        },
+        text = {
+            Text(
+                text = errorMessage,
+                fontSize = 13.sp,
+                color = Color.LightGray
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onRetryClick,
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Retry", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismissClick,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Close", color = Color.Gray)
             }
         }
     )

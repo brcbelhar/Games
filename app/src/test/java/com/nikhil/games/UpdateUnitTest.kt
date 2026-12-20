@@ -174,6 +174,25 @@ class UpdateUnitTest {
     }
 
     @Test
+    fun testMainViewModel_DownloadingAndErrorStateWithUpdateInfo() {
+        val fakeInfo = UpdateInfo(
+            versionCode = 8,
+            versionName = "4.2",
+            releaseNotes = "Fix release updates",
+            downloadUrl = "https://example.com/v8.apk",
+            forceUpdate = false
+        )
+
+        val downloadingState = UpdateState.Downloading(fakeInfo, 0.5f)
+        assertEquals(fakeInfo, downloadingState.updateInfo)
+        assertEquals(0.5f, downloadingState.progress)
+
+        val errorState = UpdateState.Error("Network error", fakeInfo)
+        assertEquals(fakeInfo, errorState.updateInfo)
+        assertEquals("Network error", errorState.message)
+    }
+
+    @Test
     fun testNetworkErrorFormatter() {
         val hostException = UnknownHostException("Unable to resolve host \"raw.githubusercontent.com\": No address associated with hostname")
         assertEquals(

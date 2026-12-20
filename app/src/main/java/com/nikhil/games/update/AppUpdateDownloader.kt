@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.nikhil.games.utils.toUserFriendlyErrorMessage
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +17,15 @@ import java.io.FileOutputStream
 
 class AppUpdateDownloader(private val context: Context) {
 
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder()
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Pragma", "no-cache")
+                .build()
+            chain.proceed(request)
+        }
+        .build()
 
     suspend fun downloadAndInstall(
         downloadUrl: String,
@@ -76,7 +86,11 @@ class AppUpdateDownloader(private val context: Context) {
 
                 withContext(Dispatchers.Main) {
                     onProgress(1.0f)
-                    installApk(context, apkFile)
+                    try {
+                        installApk(context, apkFile)
+                    } catch (e: Exception) {
+                        onError(e.toUserFriendlyErrorMessage())
+                    }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -88,6 +102,22 @@ class AppUpdateDownloader(private val context: Context) {
 
     companion object {
         fun installApk(context: Context, apkFile: File) {
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(settingsIntent)
+                Toast.makeText(
+                    context,
+                    "Please allow 'Install unknown apps' permission and tap Update again.",
+                    Toast.LENGTH_LONG
+                ).show()
+                throw IllegalStateException("Permission 'Install unknown apps' required. Settings opened.")
+            }
+
             val authority = "${context.packageName}.fileprovider"
             val uri: Uri = FileProvider.getUriForFile(context, authority, apkFile)
 
