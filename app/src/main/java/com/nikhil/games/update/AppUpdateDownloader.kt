@@ -2,7 +2,9 @@ package com.nikhil.games.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
@@ -18,6 +20,8 @@ import java.io.FileOutputStream
 class AppUpdateDownloader(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
+        .followRedirects(true)
+        .followSslRedirects(true)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
                 .header("Cache-Control", "no-cache, no-store")
@@ -101,6 +105,24 @@ class AppUpdateDownloader(private val context: Context) {
     }
 
     companion object {
+        fun validateApk(context: Context, apkFile: File): Boolean {
+            if (!apkFile.exists() || apkFile.length() <= 0) {
+                return false
+            }
+            return try {
+                val pm = context.packageManager
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                }
+                info != null && (info.packageName == context.packageName)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun installApk(context: Context, apkFile: File) {
             if (!context.packageManager.canRequestPackageInstalls()) {
                 val settingsIntent = Intent(
@@ -118,6 +140,10 @@ class AppUpdateDownloader(private val context: Context) {
                 throw IllegalStateException("Permission 'Install unknown apps' required. Settings opened.")
             }
 
+            if (!validateApk(context, apkFile)) {
+                throw IllegalStateException("Downloaded APK package is invalid or corrupted. Please try downloading again.")
+            }
+
             val authority = "${context.packageName}.fileprovider"
             val uri: Uri = FileProvider.getUriForFile(context, authority, apkFile)
 
@@ -125,6 +151,7 @@ class AppUpdateDownloader(private val context: Context) {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             context.startActivity(intent)
         }

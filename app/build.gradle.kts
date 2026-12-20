@@ -13,16 +13,38 @@ android {
         applicationId = "com.nikhil.games"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "5.1"
+        versionCode = 9
+        versionName = "6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storeFilePath = project.findProperty("RELEASE_STORE_FILE")?.toString() ?: "D:/Keys/Documents.jks"
+            val storeFileObj = File(storeFilePath)
+            val storePass = project.findProperty("RELEASE_STORE_PASSWORD")?.toString() ?: ""
+            val alias = project.findProperty("RELEASE_KEY_ALIAS")?.toString() ?: ""
+            val keyPass = project.findProperty("RELEASE_KEY_PASSWORD")?.toString() ?: ""
+
+            if (storeFileObj.exists() && storePass.isNotEmpty() && alias.isNotEmpty()) {
+                storeFile = storeFileObj
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass.ifEmpty { storePass }
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseSigning = signingConfigs.getByName("release")
+            signingConfig = if (releaseSigning.storeFile != null && releaseSigning.storeFile!!.exists() && !releaseSigning.storePassword.isNullOrEmpty()) {
+                releaseSigning
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
